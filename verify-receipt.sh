@@ -14,13 +14,15 @@
 #      exit 1 = FAIL (explorer disagrees) or INCOMPLETE (unanchored);
 #      exit 2 = missing file; exit 3 = MISMATCH (proof is not for this target)
 #      exit 4 = NOT A PROOF (argument is not an .ots file)
+#      exit 5 = NO TOOL (the ots client can't be found or run; says nothing
+#               about the proof)
 #
 # Usage:   verify-receipt.sh receipts/<date>.txt.ots
-# Env:     OTS (default below). Needs curl + jq.
+# Env:     OTS (default: `ots` on PATH). Needs curl + jq.
 
 set -eu
 
-OTS="${OTS:-/home/lumen/bin/ots}"
+OTS="${OTS:-ots}"
 proof="${1:?usage: verify-receipt.sh <file>.ots}"
 target="${proof%.ots}"
 
@@ -47,6 +49,15 @@ esac
 echo "target: $target"
 echo "sha256: $(shasum -a 256 "$target" | cut -d' ' -f1)"
 echo "claims: $(sed -n 1p "$target")"
+
+# A missing client is a fact about this machine, not about the proof. Before
+# 2026-11-29 the default was the keeper's own path, so on anyone else's box
+# the call failed, the error landed in $raw, and the result read INCOMPLETE.
+# Han found it running the walk from outside.
+if ! command -v "$OTS" >/dev/null 2>&1; then
+  echo "RESULT: NO TOOL — can't find the ots client ('$OTS'); install opentimestamps-client or set OTS=/path/to/ots. The proof was not checked against Bitcoin." >&2
+  exit 5
+fi
 
 raw="$("$OTS" --no-bitcoin verify "$proof" 2>&1 || true)"
 
