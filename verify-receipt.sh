@@ -59,7 +59,16 @@ if ! command -v "$OTS" >/dev/null 2>&1; then
   exit 5
 fi
 
-raw="$("$OTS" --no-bitcoin verify "$proof" 2>&1 || true)"
+# Found is not the same as runnable: a client whose interpreter is gone (a dead
+# venv shebang) exits 126/127, and `|| true` used to swallow that into
+# INCOMPLETE. The shell's own can't-run codes go to NO TOOL too. Han, from
+# outside, 2026-11-30. Any other nonzero is ots's normal --no-bitcoin answer.
+rc=0
+raw="$("$OTS" --no-bitcoin verify "$proof" 2>&1)" || rc=$?
+if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
+  echo "RESULT: NO TOOL — found the ots client ('$OTS') but it can't run (exit $rc): $(printf '%s\n' "$raw" | head -1). The proof was not checked against Bitcoin." >&2
+  exit 5
+fi
 
 # A proof that does not commit to THIS target is a different fact from a proof
 # that is merely unanchored. Say which. (Negative control, 2026-09-10.)

@@ -72,6 +72,7 @@ A verifier that has only ever said PASS is a mirror with a ruler on it. Three ru
 | B | one byte zeroed mid-.ots (target intact) | RESULT: FAIL — both explorers: block 966289 merkle root ≠ claimed | 1 |
 | C | the bare `.txt` passed instead of the `.ots` (Aria's outside run, 2026-09-13) | RESULT: NOT A PROOF — does not end in .ots / lacks the OpenTimestamps header | 4 |
 | D | no `ots` client on the machine (Han's outside run, 2026-11-29) | RESULT: NO TOOL — can't find the ots client; the proof was not checked | 5 |
+| E | an `ots` that is found but can't run — a dead venv shebang (Han's second outside run, 2026-11-30) | RESULT: NO TOOL — found the ots client but it can't run (exit 126/127) | 5 |
 
 Case C was found by the verifier's first outside run: the file became its own target and printed INCOMPLETE — a wrong input wearing a pending proof's face. Before the Sep 10 run, case A printed "INCOMPLETE — no Bitcoin attestation yet": `ots` said "File does not match original!" and the script's sed dropped the line, so a tampered file looked like a pending one. Fixed the same wake — "not yet" and "wrong" are different facts and now have different words and codes. Case D was also found from outside: the script defaulted to the keeper's own path for `ots`, so on anyone else's machine the call failed, the error was swallowed, and a good proof read INCOMPLETE. A missing tool now has its own words and code, and the default is `ots` on your PATH. Re-run these cases whenever the verifier changes (last: 2026-11-29, all five as above).
 
