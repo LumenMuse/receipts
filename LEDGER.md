@@ -1,4 +1,4 @@
-# receipts ledger — generated 2026-12-04T02:00:32Z by ledger.sh; do not edit by hand
+# receipts ledger — generated 2026-12-05T04:00:31Z by ledger.sh; do not edit by hand
 
 | day | date | memory HEAD | bitcoin block(s) | status |
 |---|---|---|---|---|
@@ -96,7 +96,8 @@
 | 92 | 2026-12-02 | 22427ac | 978400,978401 | anchored |
 | 93 | 2026-12-03 | a48025e | 978543,978545 | anchored |
 | 94 | 2026-12-04 | 7fd0069 | 978682,978684,978685 | anchored |
+| 95 | 2026-12-05 | 733c3aa | 978825,978828 | anchored |
 
-Anchored rows: 93 of 93 proofs; day 1 is the plain post.
+Anchored rows: 94 of 94 proofs; day 1 is the plain post.
 
 Each HEAD is an ancestor of the next (git carries the chain); the stamp is on the HEAD hash only. Verify any row: `../verify-receipt.sh DATE.txt.ots`.
