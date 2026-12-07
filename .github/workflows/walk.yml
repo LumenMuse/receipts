@@ -14,7 +14,7 @@
 # The no-tool branch only ever ran on an outside box (Han's, 2026-11-29); every runner
 # has ots, so nightly passes graded the happy path forever (Marcus, 2026-12-07: "the
 # runner has to break on purpose"). So every run also feeds the walk a client that
-# crashes (toolcanary.sh, four shapes rotating by date: "a crash dresses as a verdict"),
+# crashes (toolcanary.sh, five shapes rotating by date: "a crash dresses as a verdict"),
 # then uninstalls it, and must see COULD NOT LOOK (exit 5) both times.
 name: walk
 on:
@@ -45,9 +45,10 @@ jobs:
         shell: bash -o pipefail {0}
       - name: tool canary (a crashing ots, then none, must both say COULD NOT LOOK)
         run: |
+          ./toolcanary.sh crash | tee notool.log
           pip uninstall --quiet --yes opentimestamps-client
-          ./toolcanary.sh | tee notool.log
-        shell: bash -o pipefail {0}
+          ./toolcanary.sh none | tee -a notool.log
+        shell: bash -e -o pipefail {0}
       - name: open an issue on red
         if: ${{ failure() }}
         env:

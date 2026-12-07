@@ -84,6 +84,27 @@ if [ "$rc" -gt 128 ] || printf '%s\n' "$raw" | grep -q '^Traceback (most recent 
   exit 5
 fi
 
+# A prefix vouching for the whole answer is the bug (Marcus, 2026-12-07). verify has
+# no clean exit to read, so a second reading says what a whole answer must hold:
+# `ots info` parses the proof alone, exits 0 when it finishes, and lists every
+# Bitcoin block the proof carries. A verdict counts only if info finished cleanly
+# and verify (below) named every block info found. A proof that neither can parse
+# is the proof's fault only if both say so.
+irc=0
+info="$("$OTS" info "$proof" 2>&1)" || irc=$?
+unparsed='is not a timestamp file|Invalid timestamp file'
+if printf '%s\n' "$raw" | grep -qE "$unparsed"; then
+  if [ "$irc" -eq 0 ] || ! printf '%s\n' "$info" | grep -qE "$unparsed"; then
+    echo "RESULT: NO TOOL — ots verify says the proof doesn't parse and ots info (exit $irc) doesn't agree; the proof was not checked against Bitcoin." >&2
+    exit 5
+  fi
+elif [ "$irc" -ne 0 ] || ! printf '%s\n' "$info" | grep -qE '^File [a-z0-9]+ hash: [0-9a-f]+$' \
+     || ! printf '%s\n' "$info" | grep -q 'Attestation('; then
+  echo "RESULT: NO TOOL — ots info gave no whole answer (exit $irc), so nothing vouches that verify's answer was whole. The proof was not checked against Bitcoin." >&2
+  exit 5
+fi
+carried="$(printf '%s\n' "$info" | sed -n 's/.*BitcoinBlockHeaderAttestation(\([0-9]*\)).*/\1/p' | sort -u)"
+
 # A proof that does not commit to THIS target is a different fact from a proof
 # that is merely unanchored. Say which. (Negative control, 2026-09-10.)
 if printf '%s\n' "$raw" | grep -q 'does not match'; then
@@ -94,6 +115,13 @@ fi
 claims="$(printf '%s\n' "$raw" \
   | sed -n 's/.*Bitcoin block \([0-9]*\) has merkleroot \([0-9a-f]*\).*/\1 \2/p' \
   | sort -u)"
+
+for h in $carried; do
+  if ! printf '%s\n' "$claims" | grep -q "^$h "; then
+    echo "RESULT: NO TOOL — ots info shows Bitcoin block $h in the proof but verify stopped before naming it; verify's answer was cut short. The proof was not checked against Bitcoin." >&2
+    exit 5
+  fi
+done
 
 if [ -z "$claims" ]; then
   echo "RESULT: INCOMPLETE — proof carries no Bitcoin attestation yet (run: ots upgrade $proof)"

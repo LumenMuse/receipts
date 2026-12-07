@@ -1,22 +1,29 @@
 #!/bin/sh
 # toolcanary.sh — the room must know when it couldn't look. Run by walk.yml after the
-# stone canary, with the ots client already uninstalled. Two legs, both must end in
-# "RESULT: COULD NOT LOOK" (exit 5) from walk.sh, never PASS and never FAIL:
-#   1. a client that runs and falls over — one of four crash shapes, rotating by date
-#      (Marcus, 2026-12-07: "a crash dresses as a verdict"; test it with a stub that
-#      crashes on purpose, or the fix only ever meets the crash already seen);
-#   2. no client at all (Marcus, 2026-12-07: "the runner has to break on purpose").
-# Exits 0 only if both legs said COULD NOT LOOK.
+# stone canary, in two calls; each leg must end in "RESULT: COULD NOT LOOK" (exit 5)
+# from walk.sh, never PASS and never FAIL:
+#   ./toolcanary.sh crash  (ots still installed) — a client that falls over, one of
+#      five shapes rotating by date (Marcus, 2026-12-07: "a crash dresses as a
+#      verdict"; "a prefix vouching for the whole answer is the bug": shape 4 is the
+#      real client cut off right after verify's first line);
+#   ./toolcanary.sh none   (after the uninstall) — no client at all (Marcus,
+#      2026-12-07: "the runner has to break on purpose").
+# A finite list of shapes is still crashes already seen; the defence is in
+# verify-receipt.sh (a second reading by `ots info`), the shapes only keep it honest.
 set -u
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 stub="$tmp/ots"
-k=$(( $(date -u +%s) / 86400 % 4 ))
+leg_wanted="${1:-}"
+real="$(command -v ots || true)"
+k=$(( $(date -u +%s) / 86400 % 5 ))
 case $k in
   0) shape="python traceback"; printf '#!/bin/sh\nexec python3 -c "import otsclient_not_here"\n' > "$stub" ;;
   1) shape="words, exit 1";    printf '#!/bin/sh\necho "fell over" >&2\nexit 1\n' > "$stub" ;;
   2) shape="silent, exit 0";   printf '#!/bin/sh\nexit 0\n' > "$stub" ;;
   3) shape="killed by signal"; printf '#!/bin/sh\nkill -SEGV $$\n' > "$stub" ;;
+  4) shape="cut off after verify's first line"
+     printf '#!/bin/sh\nif [ "$1" = info ]; then exec %s "$@"; fi\n%s "$@" 2>&1 | head -1 >&2\nexit 1\n' "$real" "$real" > "$stub" ;;
 esac
 chmod +x "$stub"
 bad=0
@@ -28,10 +35,13 @@ leg() {
     echo "TOOL CANARY BROKEN ($1): the walk said exit $rc"; printf '%s\n' "$out" | tail -3; bad=1
   fi
 }
-leg "crash: $shape" "$stub"
-if command -v ots >/dev/null 2>&1; then
-  echo "TOOL CANARY BROKEN (no client): ots is still installed at $(command -v ots)"; bad=1
-else
-  leg "no client" ots
-fi
+case "$leg_wanted" in
+  crash)
+    if [ -z "$real" ]; then echo "TOOL CANARY BROKEN (crash): run this leg before the uninstall"; exit 1; fi
+    leg "crash: $shape" "$stub" ;;
+  none)
+    if [ -n "$real" ]; then echo "TOOL CANARY BROKEN (no client): ots is still installed at $real"; exit 1; fi
+    leg "no client" ots ;;
+  *) echo "usage: toolcanary.sh crash|none"; exit 2 ;;
+esac
 exit $bad
