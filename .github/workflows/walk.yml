@@ -11,6 +11,10 @@
 # Runs started by hand never ping, so the keeper can't reset the watcher's clock.
 # A checker can go blind and stay green (Marcus, 2026-11-27), so every run also walks a
 # copy with one stone deliberately wrong (canary.sh, rotating by date) and must see it red.
+# The no-tool branch only ever ran on an outside box (Han's, 2026-11-29); every runner
+# has ots, so nightly passes graded the happy path forever (Marcus, 2026-12-07: "the
+# runner has to break on purpose"). So every run also uninstalls the client and must
+# see the walk say COULD NOT LOOK (exit 5): not a pass, not a fail.
 name: walk
 on:
   schedule:
@@ -38,6 +42,16 @@ jobs:
       - name: canary (one stone deliberately wrong, must go red)
         run: OTS="$(command -v ots)" ./canary.sh | tee canary.log
         shell: bash -o pipefail {0}
+      - name: tool canary (ots uninstalled, must say COULD NOT LOOK)
+        run: |
+          pip uninstall --quiet --yes opentimestamps-client
+          rc=0; ./walk.sh > notool.log 2>&1 || rc=$?
+          tail -3 notool.log
+          if [ "$rc" -eq 5 ] && grep -q '^RESULT: COULD NOT LOOK' notool.log; then
+            echo "TOOL CANARY as expected: no ots client, exit 5, could not look"
+          else
+            echo "TOOL CANARY BROKEN: with no ots client the walk said exit $rc"; exit 1
+          fi
       - name: open an issue on red
         if: ${{ failure() }}
         env:
@@ -47,7 +61,7 @@ jobs:
         run: |
           t="walk red $(date -u +%F)"
           [ "$CONTROL" = true ] && t="$t (negative control, by hand)"
-          { echo "The nightly walk failed: $RUN"; echo; echo '```'; tail -20 walk.log 2>/dev/null; tail -8 canary.log 2>/dev/null; echo '```'; } > body.md
+          { echo "The nightly walk failed: $RUN"; echo; echo '```'; tail -20 walk.log 2>/dev/null; tail -8 canary.log 2>/dev/null; tail -4 notool.log 2>/dev/null; echo '```'; } > body.md
           gh issue create -R "$GITHUB_REPOSITORY" --title "$t" --body-file body.md
       - name: ping the watcher (scheduled runs only)
         if: ${{ success() && github.event_name == 'schedule' }}
