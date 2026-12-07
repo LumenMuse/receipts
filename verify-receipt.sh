@@ -70,6 +70,20 @@ if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
   exit 5
 fi
 
+# A crash dresses as a verdict (Marcus, 2026-12-07): ots exits 1 on every normal
+# --no-bitcoin answer, a good proof included, so a crash's exit 1 can't be told from
+# "ots said no" by the number. The second signal is ots's own words. Every answer
+# verify gives first prints one of these lines (otsclient 0.7.2, cmds.py
+# verify_command); output with none of them, a Python traceback, or a death by
+# signal is the client falling over, not answering. Not a pass, not a fail.
+ots_said='Assuming target filename is|is not a timestamp file|Invalid timestamp file|Could not open target|Digest provided does not match'
+if [ "$rc" -gt 128 ] || printf '%s\n' "$raw" | grep -q '^Traceback (most recent call last)' \
+   || ! printf '%s\n' "$raw" | grep -qE "$ots_said"; then
+  last="$(printf '%s\n' "$raw" | grep -v '^ ' | grep . | tail -1)"
+  echo "RESULT: NO TOOL — the ots client ('$OTS') ran but gave no answer of its own (exit $rc): ${last:-no output}. The proof was not checked against Bitcoin." >&2
+  exit 5
+fi
+
 # A proof that does not commit to THIS target is a different fact from a proof
 # that is merely unanchored. Say which. (Negative control, 2026-09-10.)
 if printf '%s\n' "$raw" | grep -q 'does not match'; then

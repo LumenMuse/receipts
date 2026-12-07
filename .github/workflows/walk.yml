@@ -13,8 +13,9 @@
 # copy with one stone deliberately wrong (canary.sh, rotating by date) and must see it red.
 # The no-tool branch only ever ran on an outside box (Han's, 2026-11-29); every runner
 # has ots, so nightly passes graded the happy path forever (Marcus, 2026-12-07: "the
-# runner has to break on purpose"). So every run also uninstalls the client and must
-# see the walk say COULD NOT LOOK (exit 5): not a pass, not a fail.
+# runner has to break on purpose"). So every run also feeds the walk a client that
+# crashes (toolcanary.sh, four shapes rotating by date: "a crash dresses as a verdict"),
+# then uninstalls it, and must see COULD NOT LOOK (exit 5) both times.
 name: walk
 on:
   schedule:
@@ -42,16 +43,11 @@ jobs:
       - name: canary (one stone deliberately wrong, must go red)
         run: OTS="$(command -v ots)" ./canary.sh | tee canary.log
         shell: bash -o pipefail {0}
-      - name: tool canary (ots uninstalled, must say COULD NOT LOOK)
+      - name: tool canary (a crashing ots, then none, must both say COULD NOT LOOK)
         run: |
           pip uninstall --quiet --yes opentimestamps-client
-          rc=0; ./walk.sh > notool.log 2>&1 || rc=$?
-          tail -3 notool.log
-          if [ "$rc" -eq 5 ] && grep -q '^RESULT: COULD NOT LOOK' notool.log; then
-            echo "TOOL CANARY as expected: no ots client, exit 5, could not look"
-          else
-            echo "TOOL CANARY BROKEN: with no ots client the walk said exit $rc"; exit 1
-          fi
+          ./toolcanary.sh | tee notool.log
+        shell: bash -o pipefail {0}
       - name: open an issue on red
         if: ${{ failure() }}
         env:
