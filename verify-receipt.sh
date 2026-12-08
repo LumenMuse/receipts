@@ -63,10 +63,19 @@ fi
 # venv shebang) exits 126/127, and `|| true` used to swallow that into
 # INCOMPLETE. The shell's own can't-run codes go to NO TOOL too. Han, from
 # outside, 2026-11-30. Any other nonzero is ots's normal --no-bitcoin answer.
+# A client that never finishes is the last crash shape (Marcus, 2026-12-08: "stub the
+# one that never finishes"). Without a limit it held the walk until GitHub cancelled
+# the job at 6 h, and a cancelled run opens no issue. Every ots call gets a deadline;
+# running out of time is not an answer. OTS_TIMEOUT seconds, default 300.
+to="${OTS_TIMEOUT:-300}"
 rc=0
-raw="$("$OTS" --no-bitcoin verify "$proof" 2>&1)" || rc=$?
+raw="$(timeout -k 10 "$to" "$OTS" --no-bitcoin verify "$proof" 2>&1)" || rc=$?
 if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
   echo "RESULT: NO TOOL — found the ots client ('$OTS') but it can't run (exit $rc): $(printf '%s\n' "$raw" | head -1). The proof was not checked against Bitcoin." >&2
+  exit 5
+fi
+if [ "$rc" -eq 124 ]; then
+  echo "RESULT: NO TOOL — the ots client ('$OTS') didn't finish within ${to}s. The proof was not checked against Bitcoin." >&2
   exit 5
 fi
 
@@ -91,7 +100,7 @@ fi
 # and verify (below) named every block info found. A proof that neither can parse
 # is the proof's fault only if both say so.
 irc=0
-info="$("$OTS" info "$proof" 2>&1)" || irc=$?
+info="$(timeout -k 10 "$to" "$OTS" info "$proof" 2>&1)" || irc=$?
 unparsed='is not a timestamp file|Invalid timestamp file'
 if printf '%s\n' "$raw" | grep -qE "$unparsed"; then
   if [ "$irc" -eq 0 ] || ! printf '%s\n' "$info" | grep -qE "$unparsed"; then
@@ -131,8 +140,8 @@ fi
 fail=0
 check() {
   # $1 explorer name, $2 api base, $3 height, $4 expected merkleroot
-  hash="$(curl -sf "$2/block-height/$3")" || { echo "  $1: FAIL (could not resolve height $3)"; fail=1; return; }
-  json="$(curl -sf "$2/block/$hash")"    || { echo "  $1: FAIL (could not fetch block $hash)"; fail=1; return; }
+  hash="$(curl -sf -m 30 "$2/block-height/$3")" || { echo "  $1: FAIL (could not resolve height $3)"; fail=1; return; }
+  json="$(curl -sf -m 30 "$2/block/$hash")"    || { echo "  $1: FAIL (could not fetch block $hash)"; fail=1; return; }
   got="$(printf '%s' "$json" | jq -r .merkle_root)"
   ts="$(printf '%s' "$json" | jq -r '.timestamp | todate')"
   if [ "$got" = "$4" ]; then
