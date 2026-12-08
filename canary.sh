@@ -77,8 +77,35 @@ echo "canary: committed $old's proof cut to $cut of $size bytes; git fsck passes
 out=$(./walk.sh 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "^PROOF DAMAGED: $old "; then
   echo "CANARY RED as expected: the walk read $old's committed cut as damaged"
+else
+  printf '%s\n' "$out" | tail -5
+  echo "CANARY GREEN: a proof cut before commit ($old) went unread (exit $rc)."
+  exit 1
+fi
+
+# The fourth stone: a whole, well-formed, SHORTER proof (Marcus, 2026-12-08: "parsing
+# proves a proof is well-formed, not whole"). Take a proof the ledger anchored in two
+# or more blocks, drop one block's attestation with shorten.py, check `ots info` still
+# parses it, and the walk must say it names fewer blocks than its ledger row. The day
+# rotates over the multi-block rows before yesterday.
+tmp5=$(mktemp -d)
+trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4" "$tmp5"' EXIT
+cp -a "$src/." "$tmp5/"
+cd "$tmp5" || exit 1
+rows=$(awk -F'|' -v y=" $y " '$6 ~ /anchored/ && $5 ~ /,/ && $3 < y {gsub(/ /, "", $3); gsub(/ /, "", $5); print $3 "|" $5}' LEDGER.md)
+c=$(printf '%s\n' "$rows" | grep -c .)
+[ "$c" -gt 0 ] || { echo "CANARY BROKEN: no multi-block ledger row to shorten"; exit 1; }
+row=$(printf '%s\n' "$rows" | sed -n "$(( (now / 86400) % c + 1 ))p")
+sday=${row%%|*}; blk=$(printf '%s' "${row#*|}" | tr ',' '\n' | tail -1)
+"${OTS_PYTHON:-python3}" "$src/shorten.py" "$sday.txt.ots" short.ots "$blk" || { echo "CANARY BROKEN: shorten.py failed on $sday"; exit 1; }
+mv short.ots "$sday.txt.ots"
+"${OTS:-ots}" info "$sday.txt.ots" >/dev/null 2>&1 || { echo "CANARY BROKEN: the shortened $sday proof doesn't parse, so it tests nothing"; exit 1; }
+echo "canary: dropped block $blk from $sday's proof (ledger ${row#*|}); ots info still parses it"
+out=$(./walk.sh 2>&1); rc=$?
+if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "^PROOF SHORTER THAN LEDGER: $sday "; then
+  echo "CANARY RED as expected: the walk read $sday's whole-but-shorter proof against its ledger row"
   exit 0
 fi
 printf '%s\n' "$out" | tail -5
-echo "CANARY GREEN: a proof cut before commit ($old) went unread (exit $rc)."
+echo "CANARY GREEN: a well-formed proof missing block $blk ($sday) passed (exit $rc)."
 exit 1

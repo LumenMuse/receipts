@@ -5,7 +5,8 @@
 #      (a receipt is due once it's past 01:00Z; mint runs at the first wake after 00:00Z)
 #   2. every one of them PASSes verify-commit.sh (its commit object is published and hashes right)
 #   3. yesterday's proof PASSes verify-receipt.sh (anchored, checked on two explorers)
-#   4. every other proof parses offline, and each one through yesterday names a block
+#   4. every proof parses offline, each one through yesterday names a block, and none
+#      names fewer blocks than its LEDGER.md row recorded at anchoring
 # Exit 0 only if all three hold; 1 if any check failed; 5 if nothing failed but the anchor
 # couldn't be checked (no ots client that runs). A missing day is a FAIL, not a skip.
 # Day 1 (2026-09-02) was a plain Bluesky post before the script; LEDGER row 1 names it.
@@ -42,7 +43,7 @@ if [ -f "$y.txt.ots" ]; then
     *) echo "ANCHOR FAIL: $y (verify-receipt exit $rc)"; grep -E 'FAIL|MISMATCH|NOT A PROOF|INCOMPLETE|^RESULT' /tmp/walk-anchor.log | sed 's/^/  /'; fail=1 ;;
   esac
 fi
-# 4. Every other proof parses, and every one through yesterday carries a Bitcoin block
+# 4. Every proof parses, and every one through yesterday carries a Bitcoin block
 # (Marcus, 2026-12-08: "git verifies the bytes it was handed, not the bytes you meant
 # to hand it"). Step 3 reads only yesterday's proof, so a proof cut before it was ever
 # committed -- or re-copied short later -- would sit in the record with git vouching for
@@ -52,7 +53,7 @@ fi
 if [ -f "$y.txt.ots" ] && [ "$notool" -eq 0 ] && command -v "${OTS:-ots}" >/dev/null 2>&1; then
   swept=0; d=2026-09-03
   while [ "$(date -u -d "$d" +%s)" -le "$(date -u -d "$last" +%s)" ]; do
-    if [ "$d" != "$y" ] && [ -f "$d.txt.ots" ]; then
+    if [ -f "$d.txt.ots" ]; then
       swept=$((swept + 1)); irc=0
       info=$(timeout "${OTS_TIMEOUT:-300}" "${OTS:-ots}" info "$d.txt.ots" 2>&1) || irc=$?
       if [ "$irc" -eq 124 ] || [ "$irc" -ge 126 ] || printf '%s\n' "$info" | grep -q '^Traceback'; then
@@ -63,10 +64,21 @@ if [ -f "$y.txt.ots" ] && [ "$notool" -eq 0 ] && command -v "${OTS:-ots}" >/dev/
            && ! printf '%s\n' "$info" | grep -q 'BitcoinBlockHeaderAttestation'; then
         echo "PROOF UNANCHORED: $d (parses, but names no Bitcoin block)"; fail=1
       fi
+      # Parsing proves a proof well-formed, not whole (Marcus, 2026-12-08): a proof with
+      # an attestation dropped is still a valid, shorter proof. Every block the ledger
+      # recorded when the row was anchored must still be in the file. (`ots verify` would
+      # quietly refill a short proof from the calendars; `ots info` reads only the file.)
+      want=$(awk -F'|' -v d=" $d " '$3 == d && $6 ~ /anchored/ {gsub(/ /, "", $5); print $5}' LEDGER.md)
+      if [ "$irc" -eq 0 ] && [ -n "$want" ]; then
+        have=$(printf '%s\n' "$info" | grep -o 'BitcoinBlockHeaderAttestation([0-9]*)' | grep -o '[0-9]*' | sort -un | paste -sd, -)
+        for blk in $(printf '%s' "$want" | tr ',' ' '); do
+          case ",$have," in *",$blk,"*) ;; *) echo "PROOF SHORTER THAN LEDGER: $d (ledger $want, proof ${have:-none})"; fail=1; break ;; esac
+        done
+      fi
     fi
     d=$(date -u -d "$d + 1 day" +%F)
   done
-  echo "swept $swept other proofs offline"
+  echo "swept $swept proofs offline against LEDGER.md"
 fi
 if [ "$fail" -ne 0 ]; then echo "RESULT: FAIL"; exit 1; fi
 if [ "$notool" -ne 0 ]; then echo "RESULT: COULD NOT LOOK — the anchor was not checked; not a pass, not a fail"; exit 5; fi
