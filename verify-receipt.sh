@@ -107,6 +107,14 @@ if printf '%s\n' "$raw" | grep -qE "$unparsed"; then
     echo "RESULT: NO TOOL — ots verify says the proof doesn't parse and ots info (exit $irc) doesn't agree; the proof was not checked against Bitcoin." >&2
     exit 5
   fi
+  # Both readers agree the file doesn't parse. Until 2026-12-08 nothing exited here,
+  # and a cut-short proof fell through to INCOMPLETE: a damaged file wearing an
+  # unanchored record's clothes (Marcus: "stub that one"). It is neither pending nor
+  # anchored; nothing can be said about its anchor. In the walk the bytes come through
+  # git's checkout, which checks every object's hash, so a damaged file there is the
+  # record's, not the download's. By hand: fetch it again before blaming the record.
+  echo "RESULT: NOT A PROOF — $proof is damaged: ots verify and ots info both refuse it ($(printf '%s\n' "$info" | grep -m1 -E "$unparsed" | cut -c1-120)). Cut short or altered, not unanchored."
+  exit 4
 elif [ "$irc" -ne 0 ] || ! printf '%s\n' "$info" | grep -qE '^File [a-z0-9]+ hash: [0-9a-f]+$' \
      || ! printf '%s\n' "$info" | grep -q 'Attestation('; then
   echo "RESULT: NO TOOL — ots info gave no whole answer (exit $irc), so nothing vouches that verify's answer was whole. The proof was not checked against Bitcoin." >&2

@@ -25,8 +25,33 @@ echo "canary: corrupted the commit object for $day (day $((k + 1)) of $n)"
 out=$(./walk.sh 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "^OBJECT FAIL: $day "; then
   echo "CANARY RED as expected: the walk caught $day"
+else
+  printf '%s\n' "$out" | tail -5
+  echo "CANARY GREEN: the walk did not catch a corrupted $day (exit $rc). The checker has gone blind."
+  exit 1
+fi
+
+# The second stone: yesterday's proof cut short (Marcus, 2026-12-08: "if a truncated
+# download can produce 'yesterday's proof, no block', that's a tool failure wearing a
+# record's clothes. Stub that one."). It must read NOT A PROOF, never INCOMPLETE:
+# a cut-short anchored proof used to read as merely unanchored. The cut point
+# rotates by date across the file, past the magic header.
+tmp2=$(mktemp -d)
+trap 'rm -rf "$tmp" "$tmp2"' EXIT
+cp -a "$src/." "$tmp2/"
+cd "$tmp2" || exit 1
+y=$(date -u -d @"$((now - 86400 - 3600))" +%F)
+[ -f "$y.txt.ots" ] || { echo "CANARY BROKEN: no proof for $y to cut"; exit 1; }
+size=$(wc -c < "$y.txt.ots")
+cut=$(( 40 + (now / 86400) % (size - 40) ))
+head -c "$cut" "$y.txt.ots" > cut.ots && mv cut.ots "$y.txt.ots"
+echo "canary: cut $y's proof to $cut of $size bytes"
+out=$(./walk.sh 2>&1); rc=$?
+if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "^ANCHOR FAIL: $y " \
+   && printf '%s\n' "$out" | grep -q 'RESULT: NOT A PROOF' && ! printf '%s\n' "$out" | grep -q 'INCOMPLETE'; then
+  echo "CANARY RED as expected: the walk read $y's cut proof as damaged, not pending"
   exit 0
 fi
 printf '%s\n' "$out" | tail -5
-echo "CANARY GREEN: the walk did not catch a corrupted $day (exit $rc). The checker has gone blind."
+echo "CANARY WRONG: a cut-short proof for $y did not read NOT A PROOF (exit $rc)."
 exit 1

@@ -40,7 +40,7 @@ jobs:
         run: rm 2026-10-15.txt.ots
       - run: OTS="$(command -v ots)" ./walk.sh | tee walk.log
         shell: bash -o pipefail {0}
-      - name: canary (one stone deliberately wrong, must go red)
+      - name: canary (two stones deliberately wrong, must go red, the cut proof as damaged)
         run: OTS="$(command -v ots)" ./canary.sh | tee canary.log
         shell: bash -o pipefail {0}
       - name: tool canary (a crashing ots, then none, must both say COULD NOT LOOK)
