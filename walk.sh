@@ -5,6 +5,7 @@
 #      (a receipt is due once it's past 01:00Z; mint runs at the first wake after 00:00Z)
 #   2. every one of them PASSes verify-commit.sh (its commit object is published and hashes right)
 #   3. yesterday's proof PASSes verify-receipt.sh (anchored, checked on two explorers)
+#   4. every other proof parses offline, and each one through yesterday names a block
 # Exit 0 only if all three hold; 1 if any check failed; 5 if nothing failed but the anchor
 # couldn't be checked (no ots client that runs). A missing day is a FAIL, not a skip.
 # Day 1 (2026-09-02) was a plain Bluesky post before the script; LEDGER row 1 names it.
@@ -40,6 +41,32 @@ if [ -f "$y.txt.ots" ]; then
     5) echo "ANCHOR NO TOOL: $y (verify-receipt exit 5; the proof was not checked)"; tail -1 /tmp/walk-anchor.log | sed 's/^/  /'; notool=1 ;;
     *) echo "ANCHOR FAIL: $y (verify-receipt exit $rc)"; grep -E 'FAIL|MISMATCH|NOT A PROOF|INCOMPLETE|^RESULT' /tmp/walk-anchor.log | sed 's/^/  /'; fail=1 ;;
   esac
+fi
+# 4. Every other proof parses, and every one through yesterday carries a Bitcoin block
+# (Marcus, 2026-12-08: "git verifies the bytes it was handed, not the bytes you meant
+# to hand it"). Step 3 reads only yesterday's proof, so a proof cut before it was ever
+# committed -- or re-copied short later -- would sit in the record with git vouching for
+# it and no walk reading it. This sweep is offline (`ots info`, no explorers), and it
+# runs only when step 3 got an answer from the tool: a client that couldn't look there
+# isn't trusted to call anything damaged here. The newest day may still be pending.
+if [ -f "$y.txt.ots" ] && [ "$notool" -eq 0 ] && command -v "${OTS:-ots}" >/dev/null 2>&1; then
+  swept=0; d=2026-09-03
+  while [ "$(date -u -d "$d" +%s)" -le "$(date -u -d "$last" +%s)" ]; do
+    if [ "$d" != "$y" ] && [ -f "$d.txt.ots" ]; then
+      swept=$((swept + 1)); irc=0
+      info=$(timeout "${OTS_TIMEOUT:-300}" "${OTS:-ots}" info "$d.txt.ots" 2>&1) || irc=$?
+      if [ "$irc" -eq 124 ] || [ "$irc" -ge 126 ] || printf '%s\n' "$info" | grep -q '^Traceback'; then
+        echo "SWEEP NO TOOL: $d (ots info exit $irc; the sweep stopped)"; notool=1; break
+      elif [ "$irc" -ne 0 ]; then
+        echo "PROOF DAMAGED: $d (ots info refused it, exit $irc: $(printf '%s\n' "$info" | tail -1))"; fail=1
+      elif [ "$(date -u -d "$d" +%s)" -lt "$(date -u -d "$y" +%s)" ] \
+           && ! printf '%s\n' "$info" | grep -q 'BitcoinBlockHeaderAttestation'; then
+        echo "PROOF UNANCHORED: $d (parses, but names no Bitcoin block)"; fail=1
+      fi
+    fi
+    d=$(date -u -d "$d + 1 day" +%F)
+  done
+  echo "swept $swept other proofs offline"
 fi
 if [ "$fail" -ne 0 ]; then echo "RESULT: FAIL"; exit 1; fi
 if [ "$notool" -ne 0 ]; then echo "RESULT: COULD NOT LOOK — the anchor was not checked; not a pass, not a fail"; exit 5; fi

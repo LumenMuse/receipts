@@ -50,8 +50,35 @@ out=$(./walk.sh 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "^ANCHOR FAIL: $y " \
    && printf '%s\n' "$out" | grep -q 'RESULT: NOT A PROOF' && ! printf '%s\n' "$out" | grep -q 'INCOMPLETE'; then
   echo "CANARY RED as expected: the walk read $y's cut proof as damaged, not pending"
+else
+  printf '%s\n' "$out" | tail -5
+  echo "CANARY WRONG: a cut-short proof for $y did not read NOT A PROOF (exit $rc)."
+  exit 1
+fi
+
+# The third stone: an older proof cut BEFORE it was committed (Marcus, 2026-12-08: "git
+# verifies the bytes it was handed, not the bytes you meant to hand it ... cut it
+# before"). Cut one proof from before yesterday, commit the cut, clone the commit, and
+# walk the clone: git's checkout passes it, so only the walk can catch it, and it must
+# name that day. The day and the cut point rotate by date.
+tmp3=$(mktemp -d); tmp4=$(mktemp -d)
+trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4"' EXIT
+cp -a "$src/." "$tmp3/"
+cd "$tmp3" || exit 1
+m=$(( ($(date -u -d "$y" +%s) - first) / 86400 ))   # days before yesterday
+old=$(date -u -d "2026-09-03 + $(( (now / 86400) % m )) day" +%F)
+size=$(wc -c < "$old.txt.ots")
+cut=$(( 40 + (now / 86400 / 7) % (size - 40) ))
+head -c "$cut" "$old.txt.ots" > cut.ots && mv cut.ots "$old.txt.ots"
+git -c user.name=canary -c user.email=canary@invalid commit -q -a -m "canary: cut $old" || { echo "CANARY BROKEN: could not commit the cut"; exit 1; }
+git clone -q "$tmp3" "$tmp4/r" && cd "$tmp4/r" || { echo "CANARY BROKEN: could not clone the cut"; exit 1; }
+git fsck >/dev/null 2>&1 || { echo "CANARY BROKEN: git refused its own commit"; exit 1; }
+echo "canary: committed $old's proof cut to $cut of $size bytes; git fsck passes the clone"
+out=$(./walk.sh 2>&1); rc=$?
+if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "^PROOF DAMAGED: $old "; then
+  echo "CANARY RED as expected: the walk read $old's committed cut as damaged"
   exit 0
 fi
 printf '%s\n' "$out" | tail -5
-echo "CANARY WRONG: a cut-short proof for $y did not read NOT A PROOF (exit $rc)."
+echo "CANARY GREEN: a proof cut before commit ($old) went unread (exit $rc)."
 exit 1
