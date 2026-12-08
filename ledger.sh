@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 OTS="${OTS:-ots}"
+OTS_PYTHON="${OTS_PYTHON:-python3}"
 {
   echo "# receipts ledger — generated $(date -u +%Y-%m-%dT%H:%M:%SZ) by ledger.sh; do not edit by hand"
   echo
@@ -37,4 +38,34 @@ if [ -f LEDGER.md ]; then
     rm -f LEDGER.md.new; exit 3
   fi
 fi
+# A row being recorded as anchored for the first time also gets a reading from a
+# source the upgrade fetch never touched (Marcus, 2026-12-08: "the ledger row is
+# written by the same fetch it judges"): calendars.py asks each calendar in the proof
+# directly, with no local cache, what it holds. Its answer is kept as
+# calendars/DATE.txt beside the row. It is a record, not a verdict: the calendars
+# keep completing after the upgrade, so naming more blocks than the file carries is
+# normal. Refused: no calendar answered, or the file carries a block no calendar names.
+new=$(awk -F'|' 'NR == FNR { if ($6 ~ /anchored/) { gsub(/ /, "", $3); old[$3] = 1 }; next }
+  $6 ~ /anchored/ { gsub(/ /, "", $3); gsub(/ /, "", $5); if (!($3 in old)) print $3 "|" $5 }' \
+  "$( [ -f LEDGER.md ] && echo LEDGER.md || echo /dev/null )" LEDGER.md.new)
+mkdir -p calendars
+for row in $new; do
+  d=${row%%|*}; carried=${row#*|}
+  if ! ans=$(timeout -k 10 300 "$OTS_PYTHON" ./calendars.py "$d.txt.ots" 2>&1); then
+    printf '%s\n' "$ans" >&2
+    echo "LEDGER REFUSED: $d: no calendar answered; nothing outside the fetch to record. Try again." >&2
+    rm -f LEDGER.md.new; exit 4
+  fi
+  said=$(printf '%s\n' "$ans" | sed -n 's/^blocks: //p')
+  for blk in $(printf '%s' "$carried" | tr ',' ' '); do
+    case ",$said," in *",$blk,"*) ;; *)
+      printf '%s\n' "$ans" >&2
+      echo "LEDGER REFUSED: $d: the file carries block $blk and no calendar names it" >&2
+      rm -f LEDGER.md.new; exit 4 ;;
+    esac
+  done
+  { echo "# $d: each calendar's own answer, asked directly at $(date -u +%Y-%m-%dT%H:%M:%SZ) when the row was first anchored"
+    echo "# the file carries: $carried"
+    printf '%s\n' "$ans"; } > "calendars/$d.txt"
+done
 mv LEDGER.md.new LEDGER.md

@@ -67,7 +67,8 @@ if [ -f "$y.txt.ots" ] && [ "$notool" -eq 0 ] && command -v "${OTS:-ots}" >/dev/
       # Parsing proves a proof well-formed, not whole (Marcus, 2026-12-08): a proof with
       # an attestation dropped is still a valid, shorter proof. Every block the ledger
       # recorded when the row was anchored must still be in the file. (`ots verify` would
-      # quietly refill a short proof from the calendars; `ots info` reads only the file.)
+      # quietly refill a short proof from the local cache -- not the calendars, which ots
+      # stops asking once a proof names any block; `ots info` reads only the file.)
       want=$(awk -F'|' -v d=" $d " '$3 == d && $6 ~ /anchored/ {gsub(/ /, "", $5); print $5}' LEDGER.md)
       if [ "$irc" -eq 0 ] && [ -n "$want" ]; then
         have=$(printf '%s\n' "$info" | grep -o 'BitcoinBlockHeaderAttestation([0-9]*)' | grep -o '[0-9]*' | sort -un | paste -sd, -)
