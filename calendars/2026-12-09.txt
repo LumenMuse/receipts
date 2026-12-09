@@ -1,0 +1,7 @@
+# 2026-12-09: each calendar's own answer, asked directly at 2026-12-09T04:00:35Z when the row was first anchored
+# the file carries: 979355
+https://alice.btc.calendar.opentimestamps.org 979355
+https://bob.btc.calendar.opentimestamps.org 979355
+https://btc.calendar.catallaxy.com pending
+https://finney.calendar.eternitywall.com pending
+blocks: 979355
