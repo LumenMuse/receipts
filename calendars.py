@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # calendars.py PROOF -- ask each calendar named in PROOF, directly and with no local
 # cache, which Bitcoin blocks it holds for the commitment it was given at submission.
-# Prints one line per calendar, "<calendar> <blocks or pending>", then "blocks: h,h".
+# Prints one line per calendar, "<calendar> <blocks | pending | not found | no answer>",
+# then "blocks: h,h".
 # (Marcus, 2026-12-08: take the expected blocks "from a source that fetch never
 # touched, like the calendar's own answer at submission". `ots upgrade` and `ots
 # verify` stop asking once a proof names any block, and otherwise read ~/.cache/ots,
@@ -21,9 +22,20 @@ for msg, att in sorted(d.timestamp.all_attestations(), key=lambda x: repr(x[1]))
         continue
     try:
         ts = RemoteCalendar(att.uri).get_timestamp(msg, timeout=30)
-    except CommitmentNotFoundError:
+    except CommitmentNotFoundError as e:
+        # A 404 is two answers. "Pending confirmation in Bitcoin blockchain" is a
+        # calendar still holding the ticket; "Not found" is a calendar that has no
+        # record of it at all. Both used to print "pending" (Marcus, 2026-12-09:
+        # "keep the ferryman's dark lantern in the count"). Any other text is
+        # printed as given, never guessed into either.
         answered += 1
-        print(f"{att.uri} pending")
+        why = str(e).strip().strip("'\"")
+        if why.startswith("Pending confirmation"):
+            print(f"{att.uri} pending")
+        elif why == "Not found":
+            print(f"{att.uri} not found")
+        else:
+            print(f"{att.uri} 404 ({why[:60]})")
         continue
     except Exception as e:
         print(f"{att.uri} no answer ({type(e).__name__})")
