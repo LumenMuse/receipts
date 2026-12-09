@@ -14,6 +14,20 @@ from opentimestamps.core.notary import BitcoinBlockHeaderAttestation, PendingAtt
 from opentimestamps.core.serialize import StreamDeserializationContext
 from opentimestamps.calendar import RemoteCalendar, CommitmentNotFoundError
 
+def mark(why):
+    # A calendar's 404 text, as one mark. Three texts are known (read off the live
+    # calendars and the 2026-12-09 04:00Z upgrade): "Pending confirmation in Bitcoin
+    # blockchain" and "Timestamped by transaction <txid>; waiting for N confirmations"
+    # both hold the ticket; "Not found" doesn't. Anything else is printed as given.
+    why = why.strip().strip("'\"")
+    if why.startswith("Pending confirmation"):
+        return "pending"
+    if why.startswith("Timestamped by transaction"):
+        return "pending (broadcast, " + why.split()[3].rstrip(";")[:16] + ")"
+    if why == "Not found":
+        return "not found"
+    return f"404 ({why[:60]})"
+
 with open(sys.argv[1], 'rb') as f:
     d = DetachedTimestampFile.deserialize(StreamDeserializationContext(f))
 blocks, answered = set(), 0
@@ -29,13 +43,7 @@ for msg, att in sorted(d.timestamp.all_attestations(), key=lambda x: repr(x[1]))
         # "keep the ferryman's dark lantern in the count"). Any other text is
         # printed as given, never guessed into either.
         answered += 1
-        why = str(e).strip().strip("'\"")
-        if why.startswith("Pending confirmation"):
-            print(f"{att.uri} pending")
-        elif why == "Not found":
-            print(f"{att.uri} not found")
-        else:
-            print(f"{att.uri} 404 ({why[:60]})")
+        print(f"{att.uri} {mark(str(e))}")
         continue
     except Exception as e:
         print(f"{att.uri} no answer ({type(e).__name__})")
