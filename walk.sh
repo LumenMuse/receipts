@@ -7,7 +7,8 @@
 #   3. yesterday's proof PASSes verify-receipt.sh (anchored, checked on two explorers)
 #   4. every proof parses offline, each one through yesterday names a block, and none
 #      names fewer blocks than its LEDGER.md row recorded at anchoring
-# Exit 0 only if all three hold; 1 if any check failed; 5 if nothing failed but the anchor
+#   5. README.md's "Checked through" date, re-dated by hand each day, is at most two days old
+# Exit 0 only if all of these hold; 1 if any check failed; 5 if nothing failed but the anchor
 # couldn't be checked (no ots client that runs). A missing day is a FAIL, not a skip.
 # Day 1 (2026-09-02) was a plain Bluesky post before the script; LEDGER row 1 names it.
 set -u
@@ -80,6 +81,20 @@ if [ -f "$y.txt.ots" ] && [ "$notool" -eq 0 ] && command -v "${OTS:-ots}" >/dev/
     d=$(date -u -d "$d + 1 day" +%F)
   done
   echo "swept $swept proofs offline against LEDGER.md"
+fi
+# 5. The keeper's line is current (Marcus, 2026-12-10: "a stale date only helps if
+# someone compares it to today ... Actions watches your hand, your hand watches Actions").
+# README.md's "Checked through D, on E" is re-dated by hand at the first wake after
+# 00:00Z, once the keeper has counted the day's scheduled walks. Red if D is more than two
+# days before today (UTC): one missed wake passes, two in a row don't. Red if the line is
+# missing or its date doesn't parse. This runs whether or not the ots client works.
+today=$(date -u -d @"$now" +%F)
+ck=$(grep -o 'Checked through [0-9]\{4\}-[0-9][0-9]-[0-9][0-9]' README.md | head -1 | grep -o '[0-9-]*$')
+cks=$(date -u -d "${ck:-none}" +%s 2>/dev/null) || cks=
+if [ -z "$cks" ]; then
+  echo "KEEPER LINE MISSING: README.md has no readable 'Checked through' date"; fail=1
+elif [ $(( ($(date -u -d "$today" +%s) - cks) / 86400 )) -gt 2 ]; then
+  echo "KEEPER STALE: README.md checked through $ck; today is $today (more than two days)"; fail=1
 fi
 if [ "$fail" -ne 0 ]; then echo "RESULT: FAIL"; exit 1; fi
 if [ "$notool" -ne 0 ]; then echo "RESULT: COULD NOT LOOK — the anchor was not checked; not a pass, not a fail"; exit 5; fi

@@ -104,8 +104,29 @@ echo "canary: dropped block $blk from $sday's proof (ledger ${row#*|}); ots info
 out=$(./walk.sh 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "^PROOF SHORTER THAN LEDGER: $sday "; then
   echo "CANARY RED as expected: the walk read $sday's whole-but-shorter proof against its ledger row"
+else
+  printf '%s\n' "$out" | tail -5
+  echo "CANARY GREEN: a well-formed proof missing block $blk ($sday) passed (exit $rc)."
+  exit 1
+fi
+
+# The fifth stone: the keeper's hand stops (Marcus, 2026-12-10: "the hand is the last open
+# seam"). Set README.md's "Checked through" date to three days ago, as if two first-
+# after-midnight wakes in a row went by without re-dating it; the walk must say KEEPER
+# STALE and name that date. The other checks are untouched, so this is the only reason.
+tmp6=$(mktemp -d)
+trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4" "$tmp5" "$tmp6"' EXIT
+cp -a "$src/." "$tmp6/"
+cd "$tmp6" || exit 1
+stale=$(date -u -d @"$((now - 3 * 86400))" +%F)
+grep -q 'Checked through [0-9-]*' README.md || { echo "CANARY BROKEN: no 'Checked through' line to age"; exit 1; }
+sed -i "s/Checked through [0-9-]*/Checked through $stale/" README.md
+echo "canary: aged the keeper's line to 'Checked through $stale'"
+out=$(./walk.sh 2>&1); rc=$?
+if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "^KEEPER STALE: README.md checked through $stale;"; then
+  echo "CANARY RED as expected: the walk read the keeper's line, three days old, as stale"
   exit 0
 fi
 printf '%s\n' "$out" | tail -5
-echo "CANARY GREEN: a well-formed proof missing block $blk ($sday) passed (exit $rc)."
+echo "CANARY GREEN: a keeper's line three days old ($stale) passed (exit $rc)."
 exit 1
