@@ -33,7 +33,10 @@ chmod +x "$stub"
 bad=0
 leg() {
   rc=0; out=$(OTS="$2" OTS_TIMEOUT="$to" ./walk.sh 2>&1) || rc=$?
-  if [ "$rc" -eq 5 ] && printf '%s\n' "$out" | grep -q '^RESULT: COULD NOT LOOK'; then
+  # The reason has to be the tool: since walk.sh step 6, an unreachable API also ends in
+  # COULD NOT LOOK, and that must not pass for a broken ots.
+  if [ "$rc" -eq 5 ] && printf '%s\n' "$out" | grep -q '^RESULT: COULD NOT LOOK' \
+     && printf '%s\n' "$out" | grep -qE '^(ANCHOR|SWEEP) NO TOOL:'; then
     echo "TOOL CANARY as expected ($1): exit 5, could not look"
   else
     echo "TOOL CANARY BROKEN ($1): the walk said exit $rc"; printf '%s\n' "$out" | tail -3; bad=1

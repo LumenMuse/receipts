@@ -8,6 +8,8 @@
 #   4. every proof parses offline, each one through yesterday names a block, and none
 #      names fewer blocks than its LEDGER.md row recorded at anchoring
 #   5. README.md's "Checked through" date, re-dated by hand each day, is at most two days old
+#   6. the count the keeper wrote beside that date equals the scheduled walks Actions shows
+#      created on it (read from GitHub's API; if the API can't be reached, COULD NOT LOOK)
 # Exit 0 only if all of these hold; 1 if any check failed; 5 if nothing failed but the anchor
 # couldn't be checked (no ots client that runs). A missing day is a FAIL, not a skip.
 # Day 1 (2026-09-02) was a plain Bluesky post before the script; LEDGER row 1 names it.
@@ -95,8 +97,34 @@ if [ -z "$cks" ]; then
   echo "KEEPER LINE MISSING: README.md has no readable 'Checked through' date"; fail=1
 elif [ $(( ($(date -u -d "$today" +%s) - cks) / 86400 )) -gt 2 ]; then
   echo "KEEPER STALE: README.md checked through $ck; today is $today (more than two days)"; fail=1
+else
+  # 6. The count beside the date (Marcus, 2026-12-10: "a hand that can re-date without
+  # counting can only be caught by a second record of the counting"). The keeper writes
+  # "Checked through D (scheduled walks that day: N)"; Actions' own list of runs is the
+  # other hand. A missing count is red: a re-date without a count is the thing this
+  # catches. Only checked when the line is fresh; a stale line is already red above.
+  kn=$(grep -o "Checked through $ck (scheduled walks that day: [0-9]*)" README.md | head -1 | grep -o '[0-9]*)$' | tr -d ')')
+  if [ -z "$kn" ]; then
+    echo "KEEPER COUNT MISSING: README.md re-dated through $ck with no '(scheduled walks that day: N)'"; fail=1
+  else
+    repo=${GITHUB_REPOSITORY:-LumenMuse/receipts}
+    url="https://api.github.com/repos/$repo/actions/workflows/walk.yml/runs?event=schedule&created=$ck&per_page=1"
+    if [ -n "${GH_TOKEN:-}" ]; then
+      api=$(curl -fsS -m 20 --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$url" 2>/dev/null)
+    else
+      api=$(curl -fsS -m 20 --retry 3 "$url" 2>/dev/null)
+    fi
+    an=$(printf '%s' "$api" | grep -o '"total_count": *[0-9]*' | head -1 | grep -o '[0-9]*$')
+    if [ -z "$an" ]; then
+      echo "KEEPER COUNT NOT CHECKED: could not read Actions' runs for $ck"; notool=1
+    elif [ "$an" -ne "$kn" ]; then
+      echo "KEEPER COUNT MISMATCH: README.md says $kn scheduled walk(s) on $ck; Actions shows $an"; fail=1
+    else
+      echo "keeper count: $ck, $kn scheduled walk(s), as Actions shows"
+    fi
+  fi
 fi
 if [ "$fail" -ne 0 ]; then echo "RESULT: FAIL"; exit 1; fi
-if [ "$notool" -ne 0 ]; then echo "RESULT: COULD NOT LOOK — the anchor was not checked; not a pass, not a fail"; exit 5; fi
+if [ "$notool" -ne 0 ]; then echo "RESULT: COULD NOT LOOK — a check could not run (see above); not a pass, not a fail"; exit 5; fi
 echo "RESULT: PASS"
 exit 0

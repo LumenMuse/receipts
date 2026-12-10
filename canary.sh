@@ -125,8 +125,33 @@ echo "canary: aged the keeper's line to 'Checked through $stale'"
 out=$(./walk.sh 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "^KEEPER STALE: README.md checked through $stale;"; then
   echo "CANARY RED as expected: the walk read the keeper's line, three days old, as stale"
+else
+  printf '%s\n' "$out" | tail -5
+  echo "CANARY GREEN: a keeper's line three days old ($stale) passed (exit $rc)."
+  exit 1
+fi
+
+# The sixth stone: the hand re-dates without counting (Marcus, 2026-12-10: "a hand that
+# can re-date without counting can only be caught by a second record of the counting").
+# Keep the line's date, add one to the count beside it; the walk must ask Actions and
+# say KEEPER COUNT MISMATCH for that date. If the walk couldn't reach the API it says
+# COULD NOT LOOK instead, and that is not red: the stone went unread, so the canary fails.
+tmp7=$(mktemp -d)
+trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4" "$tmp5" "$tmp6" "$tmp7"' EXIT
+cp -a "$src/." "$tmp7/"
+cd "$tmp7" || exit 1
+line=$(grep -o 'Checked through [0-9-]* (scheduled walks that day: [0-9]*)' README.md | head -1)
+[ -n "$line" ] || { echo "CANARY BROKEN: no counted 'Checked through' line to falsify"; exit 1; }
+cday=$(printf '%s\n' "$line" | grep -o '[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]')
+cn=$(printf '%s\n' "$line" | grep -o '[0-9]*)$' | tr -d ')')
+wrong=$((cn + 1))
+sed -i "s/Checked through $cday (scheduled walks that day: $cn)/Checked through $cday (scheduled walks that day: $wrong)/" README.md
+echo "canary: told the keeper's line $wrong scheduled walk(s) on $cday, not $cn"
+out=$(./walk.sh 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "^KEEPER COUNT MISMATCH: README.md says $wrong scheduled walk(s) on $cday;"; then
+  echo "CANARY RED as expected: the walk checked the keeper's count for $cday against Actions"
   exit 0
 fi
 printf '%s\n' "$out" | tail -5
-echo "CANARY GREEN: a keeper's line three days old ($stale) passed (exit $rc)."
+echo "CANARY GREEN: a keeper's count off by one ($wrong for $cday) went unchallenged (exit $rc)."
 exit 1
