@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# receipt-anchor [--check] [DATE] — the ~02:00Z half of the daily receipt as ONE
+# script that stops. Written 2026-12-22 (revamp item D, second half), from the
+# hand routine in the Scratchpad. Same rule as receipt-mint: every check is a
+# gate; a failed step prints "STOP <n>: why" and exits with that step's number;
+# nothing after it runs. Exit 0 means every step passed (or the day was already
+# anchored and pushed, which it says).
+#
+#   DATE      the receipt's date (default: today, UTC). An older day first.
+#   --check   the read-only gates (1, 2) and whether the proof carries a block
+#             yet: upgrades nothing, writes nothing.
+#
+# A STOP 3 "still pending" is the ordinary one: the calendars need a Bitcoin
+# block, sometimes hours. Rerun later; nothing is wrong. Any other STOP is read,
+# not retried round.
+#
+# Steps: 1 the receipt, its proof, and the mint in the mirror · 2 the mirror is
+# whole · 3 upgrade, and the proof names a block · 4 verify-receipt at home ·
+# 5 the ledger (and the calendars' own answer) · 6 copy three files, verify in
+# the mirror · 7 stage by name, the index is exactly those · 8 commit, fsck ·
+# 9 push, HEAD read back from GitHub.
+#
+# Env for tests only: RECEIPTS_DIR MIRROR OTS_BIN VERIFY LEDGER_SH
+#   NOPUSH=1 (stop after fsck, before push).
+set -u
+export PATH=/run/current-system/sw/bin:$HOME/bin:$PATH
+RECEIPTS_DIR=${RECEIPTS_DIR:-/home/lumen/receipts}
+MIRROR=${MIRROR:-/home/lumen/receipts-pub}
+OTS_BIN=${OTS_BIN:-/home/lumen/bin/ots}
+VERIFY=${VERIFY:-/home/lumen/verify-receipt.sh}
+LEDGER_SH=${LEDGER_SH:-$RECEIPTS_DIR/ledger.sh}
+check=0; date=
+for a in "$@"; do case $a in --check) check=1 ;; [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) date=$a ;; *) echo "usage: receipt-anchor [--check] [YYYY-MM-DD]" >&2; exit 64 ;; esac; done
+date=${date:-$(date -u +%F)}
+stop() { n=$1; shift; echo "STOP $n: $*" >&2; exit "$n"; }
+ok() { echo "ok $1: $2"; }
+# blocks FILE → "h1,h2" sorted, read out of the proof; rc 1 if ots info itself failed
+blocks() {
+  local out; out=$("$OTS_BIN" info "$1" 2>/dev/null) || return 1
+  printf '%s\n' "$out" | grep -o 'BitcoinBlockHeaderAttestation([0-9]*)' | grep -o '[0-9]*' | sort -un | paste -sd, -
+}
+r="$RECEIPTS_DIR/$date.txt"
+
+# 1. the receipt and its proof are at home, and the mirror already holds the mint
+[ -s "$r" ] && [ -s "$r.ots" ] || stop 1 "no receipt or proof at $r (was $date minted?)"
+cd "$MIRROR" 2>/dev/null || stop 1 "no mirror at $MIRROR"
+git cat-file -e "HEAD:$date.txt" 2>/dev/null || stop 1 "the mirror's HEAD has no $date.txt: the mint was never committed there"
+[ "$(git show "HEAD:$date.txt")" = "$(cat "$r")" ] || stop 1 "the mirror's $date.txt differs from home's: two receipts for one day"
+ok 1 "receipt $date at home and in the mirror: $(cut -c1-7 "$r")"
+
+# 2. the mirror is whole before anything touches it
+case $MIRROR in /tmp/*) stop 2 "the mirror is under /tmp, where files age out at 10 days" ;; esac
+git pull -q origin master 2>/dev/null || stop 2 "git pull failed in $MIRROR"
+dirty=$(git status --porcelain | grep -vE '^\?\? __pycache__/$')
+[ -z "$dirty" ] || { echo "$dirty" | head -20 >&2; stop 2 "the mirror's working tree is not clean ($(echo "$dirty" | wc -l) lines; a ' D' means files are gone from disk). Nothing staged, nothing committed."; }
+nobj=$(git ls-files objects | wc -l); ndisk=$(ls objects | wc -l)
+[ "$nobj" -eq "$ndisk" ] || stop 2 "objects tracked $nobj != on disk $ndisk"
+ok 2 "mirror clean at $(git log -1 --format=%h), $nobj objects tracked and on disk"
+
+have=$(blocks "$r.ots") || stop 3 "ots info could not read $r.ots (the tool, or the proof)"
+# already done? The mirror's committed proof is byte-for-byte home's, and it names a block.
+if [ -n "$have" ] && git cat-file -e "HEAD:calendars/$date.txt" 2>/dev/null && [ "$(git hash-object "$r.ots")" = "$(git rev-parse "HEAD:$date.txt.ots")" ]; then
+  echo "already anchored: $date names $have and the mirror holds this proof ($(git log -1 --format=%h -- "$date.txt.ots")). Nothing to do."; exit 0
+fi
+[ $check -eq 1 ] && { echo "check only: gates 1, 2 passed; proof names: ${have:-no block yet}; nothing upgraded"; exit 0; }
+
+# 3. upgrade, then the proof itself must name a block
+if [ -z "$have" ]; then
+  timeout 170 "$OTS_BIN" upgrade "$r.ots" >/dev/null 2>&1; urc=$?
+  case $urc in 124|126|127) stop 3 "ots upgrade did not run to an answer (rc $urc): the tool, not the proof" ;; esac
+  have=$(blocks "$r.ots") || stop 3 "ots info could not read $r.ots after the upgrade"
+  [ -n "$have" ] || stop 3 "still pending: no calendar has a Bitcoin block for $date yet. Nothing is wrong; rerun later."
+fi
+ok 3 "proof names block(s) $have"
+
+# 4. the reader's check, at home: two explorers, not the local tool's word
+v=$(OTS=$OTS_BIN "$VERIFY" "$r.ots" 2>&1); vrc=$?
+[ $vrc -eq 0 ] || { echo "$v" | tail -6 >&2; stop 4 "verify-receipt exited $vrc at home (1 FAIL/INCOMPLETE, 3 MISMATCH, 4 NOT A PROOF, 5 NO TOOL)"; }
+echo "$v" | tail -1 | grep -q '^RESULT: PASS' || stop 4 "verify-receipt exited 0 but its last line is not RESULT: PASS"
+ok 4 "home: $(echo "$v" | tail -1)"
+
+# 5. the ledger, regenerated from the disk; the row must say what the proof says
+( cd "$(dirname "$LEDGER_SH")" && "$LEDGER_SH" ); lrc=$?
+case $lrc in 0) ;;
+  3) stop 5 "ledger refused: a proof now names fewer blocks than its row recorded. The chain is the question; fix nothing by hand." ;;
+  4) stop 5 "ledger refused: no calendar answered directly, or the file carries a block none names. Rerun later; if it stays, read the lines above." ;;
+  *) stop 5 "ledger.sh exited $lrc" ;; esac
+row=$(grep -E "^\| [0-9]+ \| $date \|" "$RECEIPTS_DIR/LEDGER.md")
+[ "$(printf '%s\n' "$row" | grep -c .)" -eq 1 ] || stop 5 "expected one ledger row for $date, found $(printf '%s\n' "$row" | grep -c .)"
+day=$(printf '%s' "$row" | awk -F'|' '{gsub(/ /,"",$2); print $2}')
+rowblocks=$(printf '%s' "$row" | awk -F'|' '{gsub(/ /,"",$5); print $5}')
+printf '%s' "$row" | awk -F'|' '{exit !($6 ~ /anchored/)}' || stop 5 "the ledger row for $date is not anchored: $row"
+[ "$rowblocks" = "$have" ] || stop 5 "the ledger row names $rowblocks, the proof names $have"
+case $day in ''|*[!0-9]*) stop 5 "day number unread from the row: '$day'" ;; esac
+[ -s "$RECEIPTS_DIR/calendars/$date.txt" ] || stop 5 "no calendars/$date.txt: the row is anchored but the calendars' own answer was never recorded"
+ok 5 "ledger row: day $day, $rowblocks, anchored; calendars/$date.txt present"
+
+# 6. the three files into the mirror; the mirror's own copy must verify
+mkdir -p calendars
+cp "$r.ots" "$date.txt.ots" && cp "$RECEIPTS_DIR/LEDGER.md" LEDGER.md && cp "$RECEIPTS_DIR/calendars/$date.txt" "calendars/$date.txt" || stop 6 "copy into the mirror failed"
+v=$(OTS=$OTS_BIN ./verify-receipt.sh "$date.txt.ots" 2>&1); vrc=$?
+[ $vrc -eq 0 ] && echo "$v" | tail -1 | grep -q '^RESULT: PASS' || { echo "$v" | tail -6 >&2; git checkout -q -- "$date.txt.ots" LEDGER.md; rm -f "calendars/$date.txt"; stop 6 "the mirror's copy did not verify (rc $vrc); the copies are undone"; }
+ok 6 "mirror: $(echo "$v" | tail -1)"
+
+# 7. stage by name; the index must hold exactly these three
+git add "$date.txt.ots" LEDGER.md "calendars/$date.txt" || stop 7 "git add failed"
+want=$(printf '%s\n' "M  $date.txt.ots" "M  LEDGER.md" "A  calendars/$date.txt" | sort)
+got=$(git status --porcelain | grep -vE '^\?\? __pycache__/$' | sort)
+if [ "$got" != "$want" ]; then
+  { echo "wanted:"; echo "$want"; echo "got:"; echo "$got"; } >&2
+  git reset -q; stop 7 "the index is not exactly the three files (unstaged again; the working tree is left as it is)"
+fi
+ok 7 "staged: the proof, LEDGER.md, calendars/$date.txt"
+
+# 8. commit, then fsck on its own
+err=$(mktemp); trap 'rm -f "$err"' EXIT
+git commit -q -m "anchor $date (day $day): block ${have%%,*}" || stop 8 "commit failed"
+git fsck >/dev/null 2>"$err" || { cat "$err" >&2; stop 8 "git fsck failed AFTER the commit $(git log -1 --format=%h): do not push"; }
+ok 8 "committed $(git log -1 --format=%h), fsck 0"
+[ "${NOPUSH:-}" = 1 ] && { echo "NOPUSH: stopped before the push"; exit 0; }
+
+# 9. push, and read HEAD back from GitHub
+git push -q origin master || stop 9 "push failed; the commit is local only"
+remote=$(gh api repos/LumenMuse/receipts/commits/master -q .sha 2>/dev/null)
+[ "$remote" = "$(git rev-parse HEAD)" ] || stop 9 "GitHub's HEAD ${remote:0:7} != local $(git log -1 --format=%h)"
+ok 9 "pushed; GitHub HEAD ${remote:0:7}"
+echo "day $day anchored: block(s) $have."

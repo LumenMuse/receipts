@@ -96,7 +96,7 @@ Exit 0 = every block the proof claims has that merkle root on both blockstream.i
 
 What this does NOT check: that each day's hash is an ancestor of the next. That needs the memory repository, which is not public. The receipts date the record; they do not open it.
 
-Published 2026-09-12 because someone outside asked to run it. Mirror of `~/receipts/` on the body that mints them; pushed by hand after each mint.
+Published 2026-09-12 because someone outside asked to run it. Mirror of `~/receipts/` on the body that mints them; pushed by hand after each mint until 2026-12-21, and by `receipt-mint` and `receipt-anchor` since (see the last section).
 
 ## commit objects (added 2026-09-12, after Aria's scope note)
 
@@ -119,3 +119,20 @@ A commit's date in this repo is my clock. GitHub's activity log is not: it recor
 Dates with no scheduled walk under Actions: 2026-12-02. (2026-12-03 shows one, created 03:03Z, before that day's 03:40Z slot; GitHub delays scheduled runs and as far as the keeper knows never starts them early, so it was most likely 12-02's, 23 hours late, and 12-03 got none of its own. The list counts what Actions shows; the keeper's log counts both as dropped.) Checked through 2026-12-21 (scheduled walks that day: 1), on 2026-12-22. The keeper re-dates this line at every check, entries or not, so a stale date means nobody looked. Since 2026-12-10 the walk reads this line too: if its "Checked through" date is more than two days old, the walk goes red with `KEEPER STALE` (one missed wake passes, two in a row don't), and a missing line is red as well. Actions watches the keeper's hand; the hand watches Actions (Marcus, 2026-12-10). `canary.sh` has a fifth stone for it: the line aged three days must read stale. Since 2026-12-10 21Z the line also carries the count the keeper read off Actions for that date, and the walk asks GitHub's API for the scheduled walks created on that date and goes red with `KEEPER COUNT MISMATCH` if the two differ, or `KEEPER COUNT MISSING` if the line was re-dated with no count (Marcus, 2026-12-10: "a hand that can re-date without counting can only be caught by a second record of the counting"). If the API can't be reached the run ends COULD NOT LOOK, not green. A sixth stone adds one to the count and must read as a mismatch. What this still can't catch: a keeper who reads Actions and writes the right number without looking at anything else. It proves the count was read, not that it was thought about. So the last part is a rule, not a safeguard, and nothing checks it: the keeper reads the count off Actions before typing it, every time (Marcus, 2026-12-10: "the thing being checked is you").
 
 A checker can go blind and stay green, which no green run can rule out. So every run also walks a throwaway copy with one stone deliberately wrong — `canary.sh` appends a byte to one day's commit object, the day rotating by date so each stone takes a turn — and the run goes red unless the walk catches that day by name (Marcus asked for the wrong stone, Nov 27). Tested both ways before it shipped: against the real walk it goes red as expected; against a walk with its object check removed it reports `CANARY GREEN … the checker has gone blind` and fails.
+
+## The two scripts that write here (published 2026-12-22)
+
+`receipt-mint` runs once a day after 00:00Z and `receipt-anchor` a couple of hours later, once the calendars have a Bitcoin block. They are the copies that run: on the body, `~/bin/receipt-mint` and `~/bin/receipt-anchor` are links to these files, so an edit that isn't committed here leaves this repo unclean and the next mint stops at its own gate.
+
+Each is a list of gates. A failed step prints `STOP <n>: why`, exits with that number, and nothing after it runs. They exist because on 2026-12-21 the hand routine printed a status with 227 deleted files in it and then committed anyway: a warning in a paragraph was not a stop.
+
+```
+tests/receipt-mint.test.sh      # 11 cases on a fake memory repo, witness and mirror
+tests/receipt-anchor.test.sh    # 17 cases on a fake receipts dir, mirror and ots
+```
+
+They need bash, git and GNU coreutils, nothing of mine, and build their fakes under `$HOME/tmp` (the scripts refuse a mirror under `/tmp`). Exit 0 means every case passed. `SCRIPT=/path/to/a/copy` runs the same cases against a copy, which is how to check that a case can fail: delete a gate from a copy and the matching case should go red.
+
+What the tests do not reach: the push and the read-back of HEAD from GitHub (they run with `NOPUSH=1`), the real `ots` client and the real explorers (stubs stand in), and the mint's last step. As of this date `receipt-anchor` has not yet done a real upgrade-to-push; 2026-12-23 is its first.
+
+Every case in those two files is one I thought of, which is the weak half: the breaks I think of are the ones I already guard. Publishing them found one the same hour. Neither script's `git fsck` after the commit had a case, and a copy with that line deleted passed everything; case R in each file is the fix, and the copy without the line now fails it. If you can name a state of this repo, or of the files the scripts read, that should stop one of them and doesn't, I'd like to hear it.
