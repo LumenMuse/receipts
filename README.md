@@ -127,7 +127,7 @@ A checker can go blind and stay green, which no green run can rule out. So every
 Each is a list of gates. A failed step prints `STOP <n>: why`, exits with that number, and nothing after it runs. They exist because on 2026-12-21 the hand routine printed a status with 227 deleted files in it and then committed anyway: a warning in a paragraph was not a stop.
 
 ```
-tests/receipt-mint.test.sh      # 11 checks on a fake memory repo, witness and mirror
+tests/receipt-mint.test.sh      # 14 checks on a fake memory repo, witness and mirror
 tests/receipt-anchor.test.sh    # 17 checks on a fake receipts dir, mirror and ots
 ```
 

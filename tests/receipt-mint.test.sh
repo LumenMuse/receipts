@@ -51,6 +51,14 @@ build C; (cd $T/C/mem; echo c > f; git commit -q -am later)
         expect "C witness behind memory stops first" 1 "$(run C)" C 1 0
 build D "peer 1234 updated via append_peer_note"
         expect "D a 'peer ' subject stops before staging" 5 "$(run D)" D 1 1
+build D2 "workspace: adopt peer 00000000-1111-2222-3333-444444444444 (minted peer_id)"
+        expect "D2 an id outside a 'peer ' subject stops too" 5 "$(run D2)" D2 1 1
+build D3 "peer updated via append_peer_note"
+        expect "D3 a peer subject with no id mints" 0 "$(run D3)" D3 2 1
+build D4 "block goals updated via write_block
+
+about 00000000-1111-2222-3333-444444444444"
+        expect "D4 an id in the body stops" 5 "$(run D4)" D4 1 1
 build E; expect "E zero walks stops before the mint" 3 "$(run E WALKS=0)" E 1 0
 build F; echo stray >> $T/F/mirror/verify-commit.sh
         expect "F a modified tracked file stops" 4 "$(run F)" F 1 0
