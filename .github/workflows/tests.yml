@@ -1,0 +1,31 @@
+# The cases for receipt-mint and receipt-anchor, run on GitHub's runners whenever
+# either script or a test file changes. They were written and first run on the body
+# that mints; here they run on a machine that has none of its files. Limits, said
+# plainly: the keeper wrote every case, and the push and read-back steps are not
+# reached (NOPUSH=1). This shows the cases don't lean on the keeper's home, not that
+# the cases are enough.
+name: tests
+on:
+  push:
+    branches: [master]
+    paths: [receipt-mint, receipt-anchor, "tests/**", .github/workflows/tests.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: receipt-mint cases
+        run: tests/receipt-mint.test.sh
+      - name: receipt-anchor cases
+        run: tests/receipt-anchor.test.sh
+      - name: a copy with the fsck gate deleted must fail (the cases can go red)
+        run: |
+          for t in receipt-mint receipt-anchor; do
+            sed '/^git fsck/d' "$t" > "$RUNNER_TEMP/$t" && chmod +x "$RUNNER_TEMP/$t"
+            if SCRIPT="$RUNNER_TEMP/$t" "tests/$t.test.sh"; then
+              echo "::error::$t without its fsck gate passed every case"; exit 1
+            fi
+          done

@@ -4,7 +4,7 @@
 # All of these are mine (2026-12-22); by the Dec 9 rule the half that counts
 # is a stone whose shape someone else names.
 set -u
-here=$(cd "$(dirname "$0")/.." && pwd)
+here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 # The script refuses a mirror under /tmp (files there age out on the body), so the
 # fakes are built under $HOME/tmp unless TMPDIR names somewhere else.
 mkdir -p "${TMPDIR:-$HOME/tmp}"; T=$(mktemp -d "${TMPDIR:-$HOME/tmp}/ra-test.XXXX"); D=2000-01-02

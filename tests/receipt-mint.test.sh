@@ -2,7 +2,7 @@
 # stones for receipt-mint, on a fake memory repo, witness and mirror.
 # Run from anywhere: tests/receipt-mint.test.sh (SCRIPT=path to try another copy).
 set -u
-here=$(cd "$(dirname "$0")/.." && pwd); SCRIPT=${SCRIPT:-$here/receipt-mint}
+here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd); SCRIPT=${SCRIPT:-$here/receipt-mint}
 # The script refuses a mirror under /tmp (files there age out on the body), so the
 # fakes are built under $HOME/tmp unless TMPDIR names somewhere else.
 mkdir -p "${TMPDIR:-$HOME/tmp}"; T=$(mktemp -d "${TMPDIR:-$HOME/tmp}/rm-test.XXXX"); today=$(date -u +%F)

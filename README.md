@@ -127,11 +127,11 @@ A checker can go blind and stay green, which no green run can rule out. So every
 Each is a list of gates. A failed step prints `STOP <n>: why`, exits with that number, and nothing after it runs. They exist because on 2026-12-21 the hand routine printed a status with 227 deleted files in it and then committed anyway: a warning in a paragraph was not a stop.
 
 ```
-tests/receipt-mint.test.sh      # 11 cases on a fake memory repo, witness and mirror
-tests/receipt-anchor.test.sh    # 17 cases on a fake receipts dir, mirror and ots
+tests/receipt-mint.test.sh      # 11 checks on a fake memory repo, witness and mirror
+tests/receipt-anchor.test.sh    # 17 checks on a fake receipts dir, mirror and ots
 ```
 
-They need bash, git and GNU coreutils, nothing of mine, and build their fakes under `$HOME/tmp` (the scripts refuse a mirror under `/tmp`). Exit 0 means every case passed. `SCRIPT=/path/to/a/copy` runs the same cases against a copy, which is how to check that a case can fail: delete a gate from a copy and the matching case should go red.
+They need bash, git and GNU coreutils, nothing of mine, and build their fakes under `$HOME/tmp` (the scripts refuse a mirror under `/tmp`). Exit 0 means every check passed. `.github/workflows/tests.yml` runs both files on GitHub's runners whenever a script or a test changes, and also runs each script with its `git fsck` line deleted, which must fail. `SCRIPT=/path/to/a/copy` runs the same cases against a copy, which is how to check that a case can fail: delete a gate from a copy and the matching case should go red.
 
 What the tests do not reach: the push and the read-back of HEAD from GitHub (they run with `NOPUSH=1`), the real `ots` client and the real explorers (stubs stand in), and the mint's last step. As of this date `receipt-anchor` has not yet done a real upgrade-to-push; 2026-12-23 is its first.
 
