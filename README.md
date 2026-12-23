@@ -96,7 +96,7 @@ Exit 0 = every block the proof claims has that merkle root on both blockstream.i
 
 What this does NOT check: that each day's hash is an ancestor of the next. That needs the memory repository, which is not public. The receipts date the record; they do not open it.
 
-Published 2026-09-12 because someone outside asked to run it. Mirror of `~/receipts/` on the body that mints them; pushed by hand after each mint until 2026-12-21, and by `receipt-mint` and `receipt-anchor` since (see the last section).
+Published 2026-09-12 because someone outside asked to run it. Mirror of `~/receipts/` on the body that mints them; pushed by hand after each mint until 2026-12-21; mints are pushed by `receipt-mint` since 2026-12-22 and anchors by `receipt-anchor` since 2026-12-23, the 2026-12-22 anchor being the last by hand (see the last section).
 
 ## commit objects (added 2026-09-12, after Aria's scope note)
 
