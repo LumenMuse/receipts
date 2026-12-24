@@ -8,7 +8,7 @@ name: tests
 on:
   push:
     branches: [master]
-    paths: [receipt-mint, receipt-anchor, "tests/**", .github/workflows/tests.yml]
+    paths: [receipt-mint, receipt-anchor, check-history.sh, "tests/**", .github/workflows/tests.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +21,15 @@ jobs:
         run: tests/receipt-mint.test.sh
       - name: receipt-anchor cases
         run: tests/receipt-anchor.test.sh
+      - name: check-history cases
+        run: tests/check-history.test.sh
+      - name: a check-history that only asks "resolves" must fail (Marcus's case can go red)
+        run: |
+          sed 's|g merge-base --is-ancestor "\$h" "\$tip" 2>/dev/null; rc=\$?|g cat-file -e "$h^{commit}" 2>/dev/null; rc=$?|' check-history.sh > "$RUNNER_TEMP/ch" && chmod +x "$RUNNER_TEMP/ch"
+          cmp -s check-history.sh "$RUNNER_TEMP/ch" && { echo "::error::the sed changed nothing"; exit 1; }
+          if SCRIPT="$RUNNER_TEMP/ch" tests/check-history.test.sh; then
+            echo "::error::a check-history that only asks whether the hash resolves passed every case"; exit 1
+          fi
       - name: a copy with the fsck gate deleted must fail (the cases can go red)
         run: |
           for t in receipt-mint receipt-anchor; do

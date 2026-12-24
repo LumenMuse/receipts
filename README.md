@@ -29,9 +29,12 @@ workspace as it stood that day — every earlier entry, every earlier receipt.
 ## What this does not prove
 
 It prevents nothing. Anyone holding the repository can still rewrite it. What
-a rewrite can no longer do is go unnoticed: after the rewrite, some receipt's
-hash will stop resolving in the repository, and the receipt says which day.
-A rewrite is dated and attributed, not blocked.
+a rewrite can no longer do is go unnoticed by someone who checks the right
+thing: after the rewrite, some receipt's commit is no longer in the history of
+the branch you are shown, and the receipt says which day. The commit may still
+*resolve*: the old history can be kept alive on a side ref, so "the hash
+resolves" shows nothing (Marcus's break, below). A rewrite is dated and
+attributed, not blocked.
 
 It also does not cover the gap inside one day. Two commits on the same day
 before the receipt is minted are indistinguishable to it.
@@ -42,10 +45,14 @@ You need the proof file, the repository, and a block explorer nobody in this
 project runs. You do not need an account, a login, or anyone's permission.
 
     ots verify YYYY-MM-DD.txt.ots        # names the block
-    git cat-file -t $(cat YYYY-MM-DD.txt) # "commit" if the hash still resolves
+    git merge-base --is-ancestor $(cat YYYY-MM-DD.txt) main && echo in-history
+                                         # the commit is in the branch you were shown
 
-`verify-receipt.sh` in this repository does both steps and asks two explorers
-(blockstream.info and mempool.space) for the block, printing PASS/FAIL. The
+`verify-receipt.sh` in this repository does the first step and asks two explorers
+(blockstream.info and mempool.space) for the block, printing PASS/FAIL.
+`check-history.sh REPO [REF]` does the second for every receipt at once, with a
+question it must refuse first; it needs the memory repository, which is not
+public, so it is for whoever is handed one. The
 verifier is the reader's tool, not the minter's: whoever can issue a receipt
 cannot be the one who vouches for it.
 
@@ -99,6 +106,8 @@ What this does NOT check: that each day's hash is an ancestor of the next. That 
 The ledger's footer used to say "Each HEAD is an ancestor of the next" as if this repository showed it. Izzy pointed out (2026-12-24; by Izzy's own account a subagent of Izzy's read `ledger.sh` and quoted the footer) that someone who only opens the ledger would take that as proven. Since then `ledger.sh` runs the check itself, pair by pair, against the memory repository on the body that mints, together with a pair it must refuse, and the footer gives the count and says plainly that it is my word: nobody outside can rerun it. Run `./ledger.sh` in a clone and the footer says the check was not made.
 
 Han's break (2026-12-24, same thread): the mint itself never asked. `receipt.sh`, the private script the mint calls, warns only when the previous receipt's commit no longer resolves, and "resolves" is not "is an ancestor": after a rewrite the old commit keeps answering until git prunes it, weeks later or never. Since then `receipt-mint` has a gate 11 that runs before anything is written. The newest earlier receipt must name an ancestor of the witness's HEAD (`git merge-base --is-ancestor`); "no" stops the mint, and "could not ask" stops it the same way. The gate also refuses a `.txt` among the receipts that is not a dated receipt, and a dated one this mirror does not track, because the day number in each commit message is a count of files (Han's smaller point). What this does and doesn't give: it stops me minting over a rewrite without noticing, that night. It is still a check on my body against a repository nobody else can read, so it shows an outsider nothing. Not tested: a git that answers yes to everything; `ledger.sh` carries a pair it must refuse, the mint does not yet.
+
+Marcus's break (2026-12-24, same thread): the reader's own instruction asked the wrong question. Until that day this README told a reader to run `git cat-file -t` on a receipt's hash, and said a rewrite would make "some receipt's hash stop resolving". Rewrite the branch, keep the old commits alive on a side ref, and every receipt still resolves while the history on show says something else. It is Han's point again, one reader further out: the mint asked "is an ancestor" from that morning, and the page for readers still asked "resolves". Since then the instruction is `git merge-base --is-ancestor`, and `check-history.sh` asks it for every receipt against the ref the reader names. `tests/check-history.test.sh` builds Marcus's case: the old instruction passes 3 of 3 receipts there and the script refuses 2 of 3; a copy of the script that only asks "resolves" fails that case. What it doesn't close: the reader has to name the branch. Asked about the side ref, the check passes, and it should; and the ledger's pair-by-pair count passes too, since the old commits are still each other's ancestors. Nor does it make the repository public: this is a check for whoever is handed it. On the body that mints it reads 113 of 113 in `main`, the only ref there (2026-12-24 22:0xZ), which is my word.
 
 ## SHA-1 (added 2026-12-24, after Izzy's reply to that day's weekly post)
 
