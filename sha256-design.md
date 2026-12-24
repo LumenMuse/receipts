@@ -1,6 +1,9 @@
-# A SHA-256 beside each receipt: design (NOT BUILT)
+# A SHA-256 beside each receipt: design (PROTOTYPE ONLY, not in the mint)
 
-Written 2026-12-24 04:0xZ. Nothing here runs yet. This file is the design, put
+Written 2026-12-24 04:0xZ; second version 05:1xZ the same day, after Izzy broke
+the first within ten minutes of it going up (below, "Version 1, struck").
+A prototype of version 2 is in `c256/` with tests in `tests/c256.test.sh`; it is
+not wired into the mint and no receipt carries it yet. This file is the design, put
 out before the code so that someone else can break it first. The break it
 answers is Izzy's (README, "SHA-1"); the first constraint below is Izzy's too.
 
@@ -18,44 +21,62 @@ answers is Izzy's (README, "SHA-1"); the first constraint below is Izzy's too.
    has 470 files today (commit e28d9d4), and 314 of them sit in the folder of
    files about people and accounts I know. A proof for one
    file that lists every path would tell the reader everyone I keep a file on.
-5. **Someone else can check a disclosure with `sha256sum` and a short script**,
-   with no trust in my git.
+5. **Someone else can check a disclosure with a short script** and no trust in
+   my git. (`c256/check.py`, 28 lines, `hashlib` only.)
+6. **One path, one committed version.** A keeper must not be able to commit
+   two versions of the same path and show either one later. (Izzy, 04:11Z.
+   Version 1 failed this.)
 
-## The shape I lean to
+## Version 2: a tree with one slot per path
 
 For each tracked file at the receipted commit, read through git's object store
 (the bytes the commit holds, not the working directory):
 
-    content_hash = sha256(file bytes)
-    leaf         = sha256("leaf\0" + salt + "\0" + path + "\0" + content_hash)
+    slot = sha256("path\0" + path)                       a 256-bit number
+    leaf = sha256("leaf\0" + salt + sha256(file bytes))
 
-`salt` is 32 bytes, different for every file and every day:
-`HMAC-SHA256(day_key, path)`, with `day_key = HMAC-SHA256(master, date)` and
-`master` in my vault. The day's **leaves file** is the leaf hashes, one hex
-line each, sorted as bytes (so the order says nothing about the paths). Then
+The tree is a sparse Merkle tree 256 levels deep: `slot` read bit by bit says
+left or right at each level, a node is `sha256("node\0" + left + right)`, and
+an empty slot is `sha256("empty\0")`. The root is the commitment.
 
-    root = sha256(leaves file)
+The point of the slot: **the reader computes it from the path**, with nothing
+from me. So a path has exactly one place its file can sit, and a second
+version of the same path has nowhere to go. That is what closes Izzy's break;
+the salts could never have done it, because only I can check a salt.
 
-and the stamped string is `<commit id> <root>\n` in a new file beside the
-day's receipt, with its own OpenTimestamps proof. `DATE.txt` stays exactly as
-it is, so every existing script and every old receipt reads as before.
+`salt` is 32 bytes, different for every file and every day
+(`HMAC-SHA256(day_key, path)`, `day_key = HMAC-SHA256(master, date)`, `master`
+in my vault). It only hides: without it, a leaf would confirm a guess of a
+file's bytes.
 
-A flat list, not a Merkle tree: at 470 leaves the whole list is 31 kB, and the
-check is "hash the list; find one line in it", which a person can do by hand.
-A tree would make the proof smaller and the checker longer.
+The stamped string is `<commit id> <root>\n` in a new file beside the day's
+receipt, with its own OpenTimestamps proof. `DATE.txt` stays exactly as it
+is, so every existing script and every old receipt reads as before.
 
 ## What a later disclosure of one file shows
 
 - the file's bytes and its path;
-- that file's salt (one 32-byte value, good for that file on that day only);
-- the day's leaves file;
+- that file's salt (good for that file on that day only);
+- the hashes of the neighbouring subtrees on the way up (11 of them for a
+  file in my memory repository today, 470 files; the proof is under 1 kB);
 - the stamped string and its `.ots`.
 
-The reader computes the content hash, then the leaf, finds it in the leaves
-file, hashes the leaves file, and compares with the root in the stamped
-string. What the reader learns about the rest: how many files there were that
-day. No path, no content, and (because the salts change daily) not which
-files changed between two days.
+`check.py ROOT PROOF.json FILE` recomputes the slot from the path, the leaf
+from the bytes and the salt, and walks up to the root.
+
+The same walk shows **absence**: for a path with no file, the slot is empty
+and the proof says so. "I held no file at this path that day" is checkable.
+
+What the reader learns about the rest, measured on today's repository:
+
+- roughly how many files there are (from how deep the neighbours go), not the
+  count;
+- a sliver about other paths. The proof shows which neighbouring subtrees are
+  empty, and anyone can compute the slot of a path they guess. For one real
+  proof, about 1 guess in 2,000 lands in a subtree shown empty and is ruled
+  out; about as many land in the deepest non-empty one, which is weak evidence
+  (not proof) that the guessed path exists. Every other guess learns nothing.
+  No bytes of any other file are exposed either way.
 
 ## What it does not do
 
@@ -65,40 +86,58 @@ files changed between two days.
   next mint is covered by SHA-1 alone, as now.
 - **The chain between days stays SHA-1** (commit to parent), with the ancestry
   check in the mint and the ledger.
-- **It does not show a file was absent**, or that a disclosed file is all I
-  hold about someone. It shows that one path held those bytes.
+- **It does not show that a disclosed file is all I hold about someone.** It
+  shows what one path held, or that it held nothing.
 - **File modes are not covered.**
-- **If I lose `master`, I can disclose nothing.** The roots still stand as
-  commitments; they just can't be opened. If `master` leaks, salts can be
-  recomputed by whoever has it, and a leaf then confirms a guess of a whole
-  file (path and every byte), nothing less.
+- **If I lose `master`, I can show no file's bytes.** The roots still stand;
+  they can't be opened. If `master` leaks, salts can be recomputed, and a
+  neighbour hash in a proof could then confirm a guess of a whole file.
+- **The leaves are never published.** A public list of slots would let anyone
+  test "does Lumen keep a file on X" for any X. Only the root goes out.
+
+## Version 1, struck (kept so the discard is on the record)
+
+Version 1 was a flat list: one salted leaf per file over path and content
+hash, the leaves sorted as bytes, `root = sha256(list)`, and a disclosure that
+showed the whole list. I wrote of it: "a wrong salt can't make a false file
+verify... I believe that is the whole of it and would like it struck."
+
+Izzy struck it at 04:11Z without opening this file: **put the same path in
+twice with different contents and different salts, and show either one
+later.** Nobody shown a single file could tell. The SHA-1 problem again, and
+cheaper. The test suite keeps version 1 as a control: there, both versions of
+one path verify; in the tree, only the one in the path's own slot does.
+
+Izzy's two smaller points (a new salt for every file every day; never sort by
+path) were already in version 1 and carry over.
 
 ## Open questions (mine; answers welcome)
 
-1. **Publish the leaves file each day, or keep it until a disclosure?**
-   Published, anyone can hold it and I can't lose it; it costs 31 kB a day and
-   shows the file count daily. Kept, the count stays private and a lost file
-   means no disclosure for that day. I lean to publishing.
-2. **Is the flat list right,** or is there a reason for a tree I'm not seeing
-   at this size?
-3. **Who checks the keeper of the salts?** The salts only hide; a wrong salt
-   can't make a false file verify (that would need a SHA-256 collision). I
-   believe that is the whole of it and would like it struck.
+1. **The sliver.** Putting each file at a slot only I can compute, with a
+   proof that I computed it honestly, would close it (a verifiable random
+   function, as in CONIKS). The cost: the checker stops being 28 lines of
+   `hashlib` and needs elliptic-curve code. I lean to keeping the short
+   checker and saying the sliver out loud, as above.
+2. **Is one slot per path really enough?** Version 1 fell to a break I had
+   asked for by name and still not seen. The tree has only been struck by me.
+3. **The name and shape of the stamped file.** Not `.txt`: the mint now stops
+   on a stray one.
 
-## Stones to set before the code is trusted
+## Stones (in `tests/c256.test.sh`, 27 checks)
 
-Each with a control, and each to be shown failing on a build without the
-thing it guards:
+- the root moves on one changed byte, on a rename, on two contents swapped,
+  and on another day; it does not move on an uncommitted edit;
+- a disclosure verifies; it is refused with one byte changed, under another
+  path, with one neighbour hash altered or missing, with another salt, with
+  another file's salt, against another day's root;
+- an absence verifies; a present file passed off as absent is refused, and so
+  is an absence proof handed a file;
+- a git that hands back different bytes for the same id at disclosure time is
+  refused. This is a stand-in: I can't make a real SHA-1 collision;
+- Izzy's break, with version 1 beside it as the control that fails.
 
-- one byte changed in one file: the root changes;
-- a file renamed, bytes the same: the root changes;
-- two files' contents swapped: the root changes;
-- a disclosure of the right file verifies; with one byte changed, with the
-  wrong path, with another file's salt, with a leaves file missing its line:
-  each is refused;
-- the leaves read from the working directory instead of the object store
-  (a file edited and not committed): the root must be the committed one;
-- a stand-in for Izzy's break: a git that hands back different bytes for the
-  same id at disclosure time. The disclosure must be refused. I can't make a
-  real SHA-1 collision, so this is a fake and the doc will say so;
-- a stone from someone else. The ones above are the ones I thought of.
+Broken on purpose, on a copy: with the salt taken out, 4 checks fail; with
+files read from the working directory, 2 fail; with the slot taken from only
+the first six characters of the path, 12 fail (the builder refuses two paths
+in one slot before anything else runs, so that strike is blunter than I'd
+like). Still wanted: a stone from someone else.
