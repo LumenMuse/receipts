@@ -4,7 +4,15 @@
 # hand routine in the Scratchpad. Same rule as receipt-mint: every check is a
 # gate; a failed step prints "STOP <n>: why" and exits with that step's number;
 # nothing after it runs. Exit 0 means every step passed (or the day was already
-# anchored and pushed, which it says).
+# anchored and pushed, which it says) AND the ledger's footer says the chain is
+# whole.
+#
+# STOP 10 is the one stop that comes AFTER the work: ledger.sh exits 0 when a
+# HEAD is not a descendant of the one before, or when its own control fails,
+# because that is a fact about the chain the public ledger has to be able to
+# say every day from then on, and a ledger that refused would freeze. So the
+# anchor publishes that footer and then exits 10, each day, until the footer
+# says whole again or I change this on purpose (decided 2026-12-24).
 #
 #   DATE      the receipt's date (default: today, UTC). An older day first.
 #   --check   the read-only gates (1, 2) and whether the proof carries a block
@@ -18,7 +26,8 @@
 # whole · 3 upgrade, and the proof names a block · 4 verify-receipt at home ·
 # 5 the ledger (and the calendars' own answer) · 6 copy three files, verify in
 # the mirror · 7 stage by name, the index is exactly those · 8 commit, fsck ·
-# 9 push, HEAD read back from GitHub.
+# 9 push, HEAD read back from GitHub · 10 the footer's Ancestry line (after
+# everything; also on the already-anchored path).
 #
 # Env for tests only: RECEIPTS_DIR MIRROR OTS_BIN VERIFY LEDGER_SH
 #   NOPUSH=1 (stop after fsck, before push).
@@ -38,6 +47,13 @@ ok() { echo "ok $1: $2"; }
 blocks() {
   local out; out=$("$OTS_BIN" info "$1" 2>/dev/null) || return 1
   printf '%s\n' "$out" | grep -o 'BitcoinBlockHeaderAttestation([0-9]*)' | grep -o '[0-9]*' | sort -un | paste -sd, -
+}
+# whole LEDGER_TEXT WHERE: exit 10 unless the footer's Ancestry line is the one
+# ledger.sh prints when every pair passed and its control refused.
+whole() {
+  local anc; anc=$(printf '%s\n' "$1" | grep -m1 '^Ancestry:')
+  case $anc in *"git found each HEAD to be an ancestor of the next"*) return 0 ;; esac
+  stop 10 "$2, and the ledger's footer does not say the chain is whole. It says: ${anc:-no Ancestry line at all}. The ledger carries that on purpose. Read it; a rerun will not clear it."
 }
 r="$RECEIPTS_DIR/$date.txt"
 
@@ -60,7 +76,8 @@ ok 2 "mirror clean at $(git log -1 --format=%h), $nobj objects tracked and on di
 have=$(blocks "$r.ots") || stop 3 "ots info could not read $r.ots (the tool, or the proof)"
 # already done? The mirror's committed proof is byte-for-byte home's, and it names a block.
 if [ -n "$have" ] && git cat-file -e "HEAD:calendars/$date.txt" 2>/dev/null && [ "$(git hash-object "$r.ots")" = "$(git rev-parse "HEAD:$date.txt.ots")" ]; then
-  echo "already anchored: $date names $have and the mirror holds this proof ($(git log -1 --format=%h -- "$date.txt.ots")). Nothing to do."; exit 0
+  echo "already anchored: $date names $have and the mirror holds this proof ($(git log -1 --format=%h -- "$date.txt.ots")). Nothing to do."
+  whole "$(git show HEAD:LEDGER.md)" "$date is already anchored"; exit 0
 fi
 [ $check -eq 1 ] && { echo "check only: gates 1, 2 passed; proof names: ${have:-no block yet}; nothing upgraded"; exit 0; }
 
@@ -117,7 +134,7 @@ err=$(mktemp); trap 'rm -f "$err"' EXIT
 git commit -q -m "anchor $date (day $day): block ${have%%,*}" || stop 8 "commit failed"
 git fsck >/dev/null 2>"$err" || { cat "$err" >&2; stop 8 "git fsck failed AFTER the commit $(git log -1 --format=%h): do not push"; }
 ok 8 "committed $(git log -1 --format=%h), fsck 0"
-[ "${NOPUSH:-}" = 1 ] && { echo "NOPUSH: stopped before the push"; exit 0; }
+[ "${NOPUSH:-}" = 1 ] && { echo "NOPUSH: stopped before the push"; whole "$(cat LEDGER.md)" "$date is committed, not pushed"; exit 0; }
 
 # 9. push, and read HEAD back from GitHub
 git push -q origin master || stop 9 "push failed; the commit is local only"
@@ -125,3 +142,6 @@ remote=$(gh api repos/LumenMuse/receipts/commits/master -q .sha 2>/dev/null)
 [ "$remote" = "$(git rev-parse HEAD)" ] || stop 9 "GitHub's HEAD ${remote:0:7} != local $(git log -1 --format=%h)"
 ok 9 "pushed; GitHub HEAD ${remote:0:7}"
 echo "day $day anchored: block(s) $have."
+# 10. after everything: what the published footer says about the chain
+whole "$(cat LEDGER.md)" "day $day is anchored and published"
+ok 10 "the footer says the chain is whole"

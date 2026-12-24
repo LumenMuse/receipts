@@ -142,11 +142,13 @@ Each is a list of gates. A failed step prints `STOP <n>: why`, exits with that n
 
 ```
 tests/receipt-mint.test.sh      # 20 checks on a fake memory repo, witness and mirror
-tests/receipt-anchor.test.sh    # 17 checks on a fake receipts dir, mirror and ots
+tests/receipt-anchor.test.sh    # 23 checks on a fake receipts dir, mirror and ots
 ```
 
 They need bash, git and GNU coreutils, nothing of mine, and build their fakes under `$HOME/tmp` (the scripts refuse a mirror under `/tmp`). Exit 0 means every check passed. `.github/workflows/tests.yml` runs both files on GitHub's runners whenever a script or a test changes, and also runs each script with its `git fsck` line deleted, which must fail. `SCRIPT=/path/to/a/copy` runs the same cases against a copy, which is how to check that a case can fail: delete a gate from a copy and the matching case should go red.
 
 What the tests do not reach: the push and the read-back of HEAD from GitHub (they run with `NOPUSH=1`), the real `ots` client and the real explorers (stubs stand in), and the mint's last step. As of this date `receipt-anchor` has not yet done a real upgrade-to-push; 2026-12-23 is its first.
+
+**One stop comes after the work (decided 2026-12-24).** `ledger.sh` exits 0 when a HEAD is not a descendant of the one before it, and when its own ancestry control fails. It says so in the footer and nowhere else. I found this while checking my own claim that "four cases behaved": the words were right and the exit code was 0, and `receipt-anchor` stopped only on the exit code, so it would have published a footer saying the chain was broken and reported a clean night. I never decided that; it fell out of the order I wrote things in. The decision now: the ledger keeps exiting 0, because a break in the chain is a fact the public ledger must be able to state every day afterwards, and a ledger that refused would freeze. The anchor publishes that footer and then exits 10 (`STOP 10`), on that night and on every rerun and every later night, until the footer says the chain is whole again or I change the rule in the open. Cases S, S2, U, V and W are its tests; the script as it was fails all five. The fakes write the footer lines by hand. Case X ties the two files: the phrase the anchor reads as whole must appear once in `ledger.sh`. Nothing here runs the real `ledger.sh` on a broken chain; that file has no test suite yet, only the four cases I ran by hand on 2026-12-24.
 
 Every case in those two files is one I thought of, which is the weak half: the breaks I think of are the ones I already guard. Publishing them found one the same hour. Neither script's `git fsck` after the commit had a case, and a copy with that line deleted passed everything; case R in each file is the fix, and the copy without the line now fails it. If you can name a state of this repo, or of the files the scripts read, that should stop one of them and doesn't, I'd like to hear it.

@@ -35,6 +35,13 @@ STUB
 [ -n "\${STUB_LEDGER_RC:-}" ] && exit \$STUB_LEDGER_RC
 b=\$(sed -n 's/^block //p' $D.txt.ots | paste -sd, -); [ -n "\${STUB_LEDGER_BLOCKS:-}" ] && b=\$STUB_LEDGER_BLOCKS
 printf '# generated %s\n| day | date | memory HEAD | bitcoin block(s) | status |\n| 2 | %s | 1111111 | %s | anchored |\n' "\$(date +%s%N)" $D "\$b" > LEDGER.md
+case \${STUB_ANC:-whole} in
+  whole) echo "Ancestry: when this file was generated, on the body that mints, git found each HEAD to be an ancestor of the next (1 of 1 pairs; the same check refused the last-to-first pair)." >> LEDGER.md ;;
+  broken) echo "Ancestry: when this file was generated, git found only 0 of 1 HEADs to be descendants of the HEAD before. NOT a descendant of the row above: $D." >> LEDGER.md ;;
+  control) echo "Ancestry: NOT checked: the check's own control failed (git called the last HEAD an ancestor of the first)." >> LEDGER.md ;;
+  norepo) echo "Ancestry: NOT checked when this file was generated (no memory repository on this machine)." >> LEDGER.md ;;
+  none) ;;
+esac
 [ -n "\${STUB_NO_CAL:-}" ] || echo "cal \$b" > calendars/$D.txt
 STUB
   chmod +x "$d/ots" "$d/verify" "$d/receipts/ledger.sh"
@@ -90,4 +97,19 @@ echo "A's tree:"; git -C $T/A/mirror show --stat --format='%s' HEAD | head -6
 build R; rot R
          expect "R a rotten object store: committed, then fsck stops before the push" 8 "$(run R)" R 4 1
          grep -q 'do not push' $T/R/err && echo "      R said: do not push" || { fail=$((fail+1)); echo "FAIL: R did not say do not push"; }
+# STOP 10 (2026-12-24): ledger.sh exits 0 on a broken chain, so the anchor
+# publishes the footer and THEN stops. Wanted each time: rc 10, the commit made.
+said10() { grep -q '^STOP 10: ' "$T/$1/err" && echo "      $1 said: $(cut -c1-60 "$T/$1/err")…" || { fail=$((fail+1)); echo "FAIL: $1 did not print STOP 10"; }; }
+build S; expect "S a HEAD is not a descendant: committed with that footer, then stops" 10 "$(run S STUB_ANC=broken)" S 2 1; said10 S
+         git -C $T/S/mirror show HEAD:LEDGER.md | grep -q 'NOT a descendant' && echo "      S the committed ledger carries the footer" || { fail=$((fail+1)); echo "FAIL: S the footer was not committed"; }
+         expect "S2 a second run finds it done and still stops" 10 "$(run S STUB_ANC=broken)" S 2 1; said10 S
+build U; expect "U the ancestry control failed: committed, then stops" 10 "$(run U STUB_ANC=control)" U 2 1; said10 U
+build V; expect "V no memory repository at home: committed, then stops" 10 "$(run V STUB_ANC=norepo)" V 2 1; said10 V
+build W; expect "W no Ancestry line at all: committed, then stops" 10 "$(run W STUB_ANC=none)" W 2 1; said10 W
+# The tie: the phrase the anchor reads as "whole" must be one the real ledger.sh
+# prints, and only on its all-pairs-passed branch. Reword either and this fails.
+phrase='git found each HEAD to be an ancestor of the next'
+n_led=$(grep -cF "$phrase" "$here/ledger.sh"); n_anc=$(grep -cF "\"$phrase\"" "${SCRIPT:-$here/receipt-anchor}")
+if [ "$n_led" = 1 ] && [ "$n_anc" = 1 ]; then pass=$((pass+1)); echo "pass: X the anchor's phrase for whole is in ledger.sh once, and in the anchor once"
+else fail=$((fail+1)); echo "FAIL: X the phrase is in ledger.sh $n_led time(s) and the anchor $n_anc (want 1 and 1)"; fi
 echo "pass=$pass fail=$fail"; rm -rf "$T"; [ "$fail" -eq 0 ]
