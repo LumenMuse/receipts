@@ -194,5 +194,81 @@ t = sys.argv[1]; a = json.load(open(t + "/s1.json")); a["path"] = "aaaaaa2.md"; 
 PY
 ok "control: the file verifies under its own path" "$(k "$rs" "$top/s1.json" "$top/s1.bytes")" 0
 ok "the same proof under a path that shares its first six characters: refused" "$(k "$rs" "$top/s2.json" "$top/s1.bytes")" 1
+# --- Izzy's check (2026-12-24, 11:38Z): each kind of hash has its own prefix.
+#     The forgery: a branch that HOLDS a file, opened as an empty one, with
+#     seed = left + right (64 bytes). Two things stop it: "filler" is not
+#     "node", and a seed must be 32 bytes. Each is taken away in turn; with
+#     both gone the forgery verifies, which is the control that it is one.
+pfx=$(python3 - "$here" "$top" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1] + "/c256"); import c256
+t = sys.argv[2]; real_filler, real_h32 = c256.filler, c256.h32
+def world(name, merged, nolen):
+    c256.filler = (lambda seed: c256.H(b"node\0" + seed)) if merged else real_filler
+    c256.h32 = bytes.fromhex if nolen else real_h32
+    salt, fk, path, body = b"\7" * 32, b"f" * 32, "peers/a.md", b"here\n"
+    key = c256.slot(path); slots = [(key, c256.leaf(salt, body))]
+    root = c256.build(slots, fk).hex(); sibs, _ = c256.walk(slots, fk, key)
+    l, r = (slots[0][1], sibs[255]) if c256.bit(key, 255) == 0 else (sibs[255], slots[0][1])
+    honest = {"path": path, "present": True, "salt": salt.hex(), "siblings": [x.hex() for x in sibs]}
+    forged = {"path": path, "present": False, "depth": 255, "seed": (l + r).hex(), "siblings": [x.hex() for x in sibs[:255]]}
+    tag = "m" if merged else "0"
+    json.dump(honest, open("%s/pfx-honest-%s.json" % (t, tag), "w")); json.dump(forged, open("%s/pfx-forged-%s.json" % (t, tag), "w"))
+    open("%s/pfx-root-%s" % (t, tag), "w").write(root); open(t + "/pfx.bytes", "wb").write(body)
+    print("%s: honest %s, forged %s" % (name, "verifies" if c256.check(root, honest, body) else "REFUSED", "VERIFIES" if c256.check(root, forged) else "refused"))
+world("as-built", False, False); world("one-prefix", True, False); world("no-length", False, True); world("neither", True, True)
+PY
+)
+ok "a branch holding a file, offered as empty: refused" "$(grep '^as-built:' <<<"$pfx")" "as-built: honest verifies, forged refused"
+ok "with filler and node sharing a prefix, the 32-byte check alone refuses it" "$(grep '^one-prefix:' <<<"$pfx")" "one-prefix: honest verifies, forged refused"
+ok "with the 32-byte check gone, the prefix alone refuses it" "$(grep '^no-length:' <<<"$pfx")" "no-length: honest verifies, forged refused"
+ok "control: with neither, the same forgery verifies" "$(grep '^neither:' <<<"$pfx")" "neither: honest verifies, forged VERIFIES"
+# The same four against the separate checker, on copies changed by sed; a
+# sed that changed nothing would make these lines empty, so that is checked.
+sed 's/H(b"filler\\0" + h32(proof\["seed"\]))/H(b"node\\0" + h32(proof["seed"]))/' "$here/c256/check.py" >"$top/check-pfx.py"
+sed '/if len(b) != 32: sys.exit/d' "$here/c256/check.py" >"$top/check-len.py"
+sed '/if len(b) != 32: sys.exit/d' "$top/check-pfx.py" >"$top/check-both.py"
+ok "the three changed checkers each differ from the real one" "$(for f in pfx len both; do cmp -s "$here/c256/check.py" "$top/check-$f.py" || printf y; done; cmp -s "$top/check-pfx.py" "$top/check-both.py" || printf y)" "yyyy"
+kk() { python3 "$1" "$(cat "$top/pfx-root-$2")" "$top/pfx-$3-$2.json" ${4:+"$4"} >/dev/null 2>&1; echo $?; }
+ok "the separate checker: the honest proof verifies, the forgery is refused" "$(kk "$here/c256/check.py" 0 honest "$top/pfx.bytes")$(kk "$here/c256/check.py" 0 forged)" "01"
+ok "the separate checker with one prefix: the length check alone refuses" "$(kk "$top/check-pfx.py" m honest "$top/pfx.bytes")$(kk "$top/check-pfx.py" m forged)" "01"
+ok "the separate checker with no length check: the prefix alone refuses" "$(kk "$top/check-len.py" 0 honest "$top/pfx.bytes")$(kk "$top/check-len.py" 0 forged)" "01"
+ok "control: the separate checker with neither accepts the forgery" "$(kk "$top/check-both.py" m honest "$top/pfx.bytes")$(kk "$top/check-both.py" m forged)" "00"
+# --- the other pair, found the same way: "leaf" is not "node", and a file's
+#     proof has exactly 256 neighbours. The forgery: the file's own leaf sits
+#     on the right at the last level, so the branch above it is
+#     node(neighbour, leafhash). Offer 255 neighbours, salt = that neighbour,
+#     and as "the file" the 69 bytes whose sha256 IS the leaf hash
+#     (prefix + salt + content hash). With both guards gone, the path
+#     verifies for bytes it never held. Builder and checker are changed
+#     together by sed, into four directories.
+mk() { mkdir -p "$top/w$1" && cp "$here/c256/c256.py" "$here/c256/check.py" "$top/w$1/"; }
+one_prefix() { sed -i 's/H(b"leaf\\0" + /H(b"node\\0" + /' "$top/w$1/c256.py" "$top/w$1/check.py"; }
+no_count() { sed -i '/if len(sibs) != 256: sys.exit/d' "$top/w$1/check.py"; sed -i 's/if content is None or len(sibs) != DEPTH: return False/if content is None: return False/' "$top/w$1/c256.py"; }
+mk 0; mk p; one_prefix p; mk n; no_count n; mk b; one_prefix b; no_count b
+ok "the changed copies each differ from the real pair, in both files" "$(for x in p n b; do for f in c256.py check.py; do cmp -s "$here/c256/$f" "$top/w$x/$f" || printf y; done; done; cmp -s "$top/wp/check.py" "$top/wb/check.py" || printf y; cmp -s "$top/wn/c256.py" "$top/wb/c256.py" || printf y)" "yyyyyyyy"
+cat >"$top/leafnode.py" <<'PY'
+import json, sys
+d = sys.argv[1]; sys.path.insert(0, d); import c256
+salt, fk, body = b"\7" * 32, b"f" * 32, b"here\n"
+path = next(p for p in ("peers/a%d.md" % i for i in range(64)) if c256.bit(c256.slot(p), 255) == 1)
+key = c256.slot(path); lh = c256.leaf(salt, body); slots = [(key, lh)]
+root = c256.build(slots, fk).hex(); sibs, _ = c256.walk(slots, fk, key)
+pre = b"node\0" if c256.leaf(b"\0" * 32, b"") == c256.H(b"node\0" + b"\0" * 32 + c256.H(b"")) else b"leaf\0"
+other = pre + salt + c256.H(body)
+assert c256.H(other) == lh and other != body
+honest = {"path": path, "present": True, "salt": salt.hex(), "siblings": [x.hex() for x in sibs]}
+forged = {"path": path, "present": True, "salt": sibs[255].hex(), "siblings": [x.hex() for x in sibs[:255]]}
+json.dump(honest, open(d + "/honest.json", "w")); json.dump(forged, open(d + "/forged.json", "w"))
+open(d + "/root", "w").write(root); open(d + "/body", "wb").write(body); open(d + "/other", "wb").write(other)
+print("honest %s, forged %s" % ("verifies" if c256.check(root, honest, body) else "REFUSED", "VERIFIES" if c256.check(root, forged, other) else "refused"))
+PY
+ln() { python3 "$top/leafnode.py" "$top/w$1" 2>&1; }
+ck() { python3 "$top/w$1/check.py" "$(cat "$top/w$1/root")" "$top/w$1/$2.json" "$top/w$1/$3" >/dev/null 2>&1; echo $?; }
+ok "bytes the path never held, offered one level short: refused" "$(ln 0)" "honest verifies, forged refused"
+ok "with leaf and node sharing a prefix, the 256 count alone refuses it" "$(ln p)" "honest verifies, forged refused"
+ok "with the 256 count gone, the prefix alone refuses it" "$(ln n)" "honest verifies, forged refused"
+ok "control: with neither, the path verifies for bytes it never held" "$(ln b)" "honest verifies, forged VERIFIES"
+ok "the separate checker, the same four (0 = verifies): real, one prefix, no count, neither" "$(for x in 0 p n b; do printf '%s%s ' "$(ck $x honest body)" "$(ck $x forged other)"; done)" "01 01 01 00 "
 echo "c256 tests: $fails failed"
 [ "$fails" -eq 0 ]

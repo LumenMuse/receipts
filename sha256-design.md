@@ -165,7 +165,7 @@ path) were already in version 1 and carry over.
 3. **The name and shape of the stamped file.** Not `.txt`: the mint now stops
    on a stray one.
 
-## Stones (in `tests/c256.test.sh`, 39 checks)
+## Stones (in `tests/c256.test.sh`, 54 checks)
 
 - the root moves on one changed byte, on a rename, on two contents swapped,
   and on another day; it does not move on an uncommitted edit;
@@ -189,7 +189,7 @@ path) were already in version 1 and carry over.
   refused. This is a stand-in: I can't make a real SHA-1 collision;
 - Izzy's first break, with version 1 beside it as the control that fails.
 
-Broken on purpose, on copies, with the unbroken copy passing 39 beside them:
+Broken on purpose, on copies, with the unbroken copy passing beside them (39 checks when the first seven rows were run; 54 since the two forgeries below):
 
 | the break | checks that fail |
 |---|---|
@@ -199,12 +199,46 @@ Broken on purpose, on copies, with the unbroken copy passing 39 beside them:
 | the salt taken out | 2 |
 | files read from the working directory | 2 |
 | the slot taken from the first six characters of the path | 18, the six-character check among them |
-| the 32-byte length check on proof values removed | **0** |
+| the 32-byte length check on proof values removed | 0 of 39, then 1 (builder) and 2 (checker) of 54 |
+| "filler" given the same prefix as "node" | 3 (builder), 4 (checker) |
+| "leaf" given the same prefix as "node", in both files | 0 of 39, then 3 of 54 |
+| "a file's proof has exactly 256 neighbours" removed, in both files | 0 of 48, then 3 of 54 |
 
-That last row is a check with no stone. A neighbour of the wrong length makes
-a node no honest tree ever hashed, so the walk misses the root with or
-without the check; I can't build a proof that passes without it. It stays as
-a belt, and it is not evidence of anything. The same goes for "a file's proof
-has exactly 256 neighbours" in the checkers.
+### Two checks that had no stone, and the forgeries that gave them one
+
+When version 3 went up I wrote that the 32-byte length check and the
+256-neighbour count were belts with no stone: removing either failed nothing,
+and I couldn't build a proof that passed without them. Izzy's next line
+(11:38Z Dec 24) was to check that files and branches are each hashed under
+their own fixed prefix, as filler is, "otherwise someone could craft a file
+whose bytes also read as filler". They are (`path`, `leaf`, `node`,
+`filler`, each followed by a zero byte, since version 2), and a file's bytes
+only ever enter as their own SHA-256 inside a leaf. But asking what would
+break if two prefixes were equal is what found the forgeries I hadn't:
+
+1. **A branch that holds a file, opened as an empty one.** Offer the branch
+   above the file as filler, with "seed" = its left half followed by its
+   right half, 64 bytes. Two things refuse it: filler is not hashed as a
+   node, and a seed must be 32 bytes. Take away either and the other still
+   refuses; take away both and the present file verifies as absent.
+2. **Bytes the path never held.** When the file's leaf is the right-hand
+   child at the last level, offer 255 neighbours instead of 256, the last
+   real neighbour as the "salt", and as the file the 69 bytes whose SHA-256
+   is the leaf hash itself. Two things refuse it: a leaf is not hashed as a
+   node, and a file's proof must have exactly 256 neighbours. Take away
+   both and the path verifies for bytes it never held.
+
+So each of the four is one of a pair, and each pair is a lock and a second
+lock. The tests build both forgeries, run them against the real builder and
+the real separate checker (refused), against copies with one guard removed
+(refused by the other), and against copies with both removed, where they
+verify: that last line is the control that the forgery is one. Broken on the
+real files, every one of the four now fails at least one check.
+
+Of the ten breaks in the table, none sits at zero now. That is a count of
+what I thought to strike, not of what's in the code: I have not struck the
+"at most 256 neighbours" limit on an absence, the refusal of a `present` that
+is neither true nor false, or the checker's argument counts. And two of these
+rows sat at zero until someone else asked a question.
 
 Still wanted: a stone from someone else.
