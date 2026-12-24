@@ -68,6 +68,21 @@ build H; printf '#!/bin/sh\necho "FAIL: nope"; exit 1\n' > $T/H/mirror/verify-co
 build I; expect "I --check mints nothing" 0 "$(d=$T/I; env MEMORY_REPO=$d/mem WITNESS=$d/witness.git RECEIPTS_DIR=$d/receipts MIRROR=$d/mirror RECEIPT_SH=$d/receipt.sh WALKS=1 "$SCRIPT" --check >$d/out 2>$d/err; echo $?)" I 1 0
 build J; echo junk > $T/J/mirror/stray.txt
         expect "J an untracked stray file stops" 4 "$(run J)" J 1 0
+# Han's break (2026-12-24): "resolves" is not "is an ancestor", and a stray .txt.
+build L; ( cd $T/L/mem; git checkout -q -b side HEAD~1; echo s > f; git commit -q -am side; git checkout -q main; git push -q ../witness.git side )
+        git -C $T/L/mem rev-parse side > $T/L/receipts/2000-01-01.txt
+        git -C $T/L/witness.git cat-file -e "$(cat $T/L/receipts/2000-01-01.txt)^{commit}" && echo "      L's old receipt still resolves in the witness" || { fail=$((fail+1)); echo "FAIL: L's setup: the side commit does not resolve"; }
+        expect "L a receipt that resolves but is no ancestor stops before the mint" 11 "$(run L)" L 1 0
+        grep -q 'does NOT descend' $T/L/err && echo "      L said: does NOT descend" || { fail=$((fail+1)); echo "FAIL: L did not say does NOT descend"; }
+build M; echo deadbeefdeadbeefdeadbeefdeadbeefdeadbeef > $T/M/receipts/2000-01-01.txt
+        expect "M a receipt the witness does not hold stops before the mint" 11 "$(run M)" M 1 0
+        grep -q 'could not ask' $T/M/err && echo "      M said: could not ask" || { fail=$((fail+1)); echo "FAIL: M did not say could not ask"; }
+build N; echo hello > $T/N/receipts/notes.txt
+        expect "N a stray .txt among the receipts stops before the mint" 11 "$(run N)" N 1 0
+build O; cp $T/O/receipts/2000-01-01.txt $T/O/receipts/2000-01-02.txt
+        expect "O a dated .txt the mirror does not track stops before the mint" 11 "$(run O)" O 1 0
+build P; expect "P the same gate holds under --check" 11 "$(d=$T/P; echo hello > $d/receipts/notes.txt; env MEMORY_REPO=$d/mem WITNESS=$d/witness.git RECEIPTS_DIR=$d/receipts MIRROR=$d/mirror RECEIPT_SH=$d/receipt.sh WALKS=1 "$SCRIPT" --check >$d/out 2>$d/err; echo $?)" P 1 0
+grep -q 'day 3)' <(git -C $T/A/mirror log -1 --format=%s) && { pass=$((pass+1)); echo "pass: A's commit says day 3 (two dated receipts, and day 1 has no file)"; } || { fail=$((fail+1)); echo "FAIL: A's day number: $(git -C $T/A/mirror log -1 --format=%s | cut -c1-60)"; }
 # control: the old chain (a status print, add by name, commit) on stone B
 build K; f=$(ls $T/K/mirror/objects | head -1); rm "$T/K/mirror/objects/$f"
 ( cd $T/K/mirror; git status --short >/dev/null; echo x >> README.md; git add README.md; git commit -q -m old ) ; krc=$?

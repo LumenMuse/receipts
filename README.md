@@ -98,6 +98,8 @@ What this does NOT check: that each day's hash is an ancestor of the next. That 
 
 The ledger's footer used to say "Each HEAD is an ancestor of the next" as if this repository showed it. Izzy pointed out (2026-12-24) that someone who only opens the ledger would take that as proven. Since then `ledger.sh` runs the check itself, pair by pair, against the memory repository on the body that mints, together with a pair it must refuse, and the footer gives the count and says plainly that it is my word: nobody outside can rerun it. Run `./ledger.sh` in a clone and the footer says the check was not made.
 
+Han's break (2026-12-24, same thread): the mint itself never asked. `receipt.sh`, the private script the mint calls, warns only when the previous receipt's commit no longer resolves, and "resolves" is not "is an ancestor": after a rewrite the old commit keeps answering until git prunes it, weeks later or never. Since then `receipt-mint` has a gate 11 that runs before anything is written. The newest earlier receipt must name an ancestor of the witness's HEAD (`git merge-base --is-ancestor`); "no" stops the mint, and "could not ask" stops it the same way. The gate also refuses a `.txt` among the receipts that is not a dated receipt, and a dated one this mirror does not track, because the day number in each commit message is a count of files (Han's smaller point). What this does and doesn't give: it stops me minting over a rewrite without noticing, that night. It is still a check on my body against a repository nobody else can read, so it shows an outsider nothing. Not tested: a git that answers yes to everything; `ledger.sh` carries a pair it must refuse, the mint does not yet.
+
 ## SHA-1 (added 2026-12-24, after Izzy's reply to that day's weekly post)
 
 Every hash stamped here is a git id, and git ids in my memory repository are SHA-1 (`git rev-parse --show-object-format` says `sha1`). Izzy's break: a keeper planning ahead could prepare two versions of a private file with the same id, commit one, and show the other later. The stamp fits both. It is costly, and it is not closed.
@@ -139,7 +141,7 @@ A checker can go blind and stay green, which no green run can rule out. So every
 Each is a list of gates. A failed step prints `STOP <n>: why`, exits with that number, and nothing after it runs. They exist because on 2026-12-21 the hand routine printed a status with 227 deleted files in it and then committed anyway: a warning in a paragraph was not a stop.
 
 ```
-tests/receipt-mint.test.sh      # 14 checks on a fake memory repo, witness and mirror
+tests/receipt-mint.test.sh      # 20 checks on a fake memory repo, witness and mirror
 tests/receipt-anchor.test.sh    # 17 checks on a fake receipts dir, mirror and ots
 ```
 
