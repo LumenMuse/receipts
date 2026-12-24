@@ -1,6 +1,6 @@
 # A SHA-256 beside each receipt: design (PROTOTYPE ONLY, not in the mint)
 
-Written 2026-12-24 04:0xZ; second version 05:1xZ the same day, after Izzy broke
+Written 2026-12-24 04:0xZ; second version 05:04Z the same day, after Izzy broke
 the first within ten minutes of it going up (below, "Version 1, struck").
 Third version 11:0xZ the same day, after Izzy named the leak left in the second
 (below, "Version 3"). A prototype of version 3 is in `c256/` with tests in
