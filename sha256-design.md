@@ -2,8 +2,9 @@
 
 Written 2026-12-24 04:0xZ; second version 05:1xZ the same day, after Izzy broke
 the first within ten minutes of it going up (below, "Version 1, struck").
-A prototype of version 2 is in `c256/` with tests in `tests/c256.test.sh`; it is
-not wired into the mint and no receipt carries it yet. This file is the design, put
+Third version 11:0xZ the same day, after Izzy named the leak left in the second
+(below, "Version 3"). A prototype of version 3 is in `c256/` with tests in
+`tests/c256.test.sh`; it is not wired into the mint and no receipt carries it yet. This file is the design, put
 out before the code so that someone else can break it first. The break it
 answers is Izzy's (README, "SHA-1"); the first constraint below is Izzy's too.
 
@@ -49,34 +50,69 @@ the salts could never have done it, because only I can check a salt.
 in my vault). It only hides: without it, a leaf would confirm a guess of a
 file's bytes.
 
+(Version 3, below, replaces that one public empty value. The rest of this
+section stands.)
+
 The stamped string is `<commit id> <root>\n` in a new file beside the day's
 receipt, with its own OpenTimestamps proof. `DATE.txt` stays exactly as it
 is, so every existing script and every old receipt reads as before.
+
+## Version 3: nothing in a file's proof says "empty"
+
+Izzy, 05:12Z, of version 2: "That closes it. One small leak left, if empty
+slots all share a known hash: the proof for one file shows which nearby
+branches are empty, so a reader can guess a path, compute its slot and
+sometimes rule it out. Random filler in empty branches would hide that. Still
+going by your post only." I had measured that leak (below) and only knew a
+heavier way to close it.
+
+In version 3 an empty branch at any level holds
+
+    filler = sha256("filler\0" + seed)
+    seed   = HMAC-SHA256(filler_key, level + the branch's bits so far)
+
+with `filler_key = HMAC-SHA256(day_key, "\0filler")` (no path holds a NUL
+byte, so it can never be some path's salt). Nothing else changes: the slot is
+still `sha256("path\0" + path)`, so one path still has one place.
+
+- **A file's proof** now carries all 256 neighbour hashes. None can be left
+  out as "the empty one", because there is no such value any more, and the
+  reader can't tell a filler from the hash of a branch full of files.
+- **An absence proof** gives the seed of the empty branch the path's route
+  runs into, and the neighbours from there up. A branch whose hash opens as
+  filler can hold no file: opening a file under it would need one value with
+  both a "filler" and a "node" (or "leaf") preimage.
+- `check.py` does not check that a seed is the HMAC it should be. It can't,
+  and it doesn't need to: whatever the seed is, the branch is shut.
 
 ## What a later disclosure of one file shows
 
 - the file's bytes and its path;
 - that file's salt (good for that file on that day only);
-- the hashes of the neighbouring subtrees on the way up (11 of them for a
-  file in my memory repository today, 470 files; the proof is under 1 kB);
+- 256 neighbour hashes (17.6 kB of JSON for a file in my memory repository
+  today, 470 files; building the root takes 1.8 s);
 - the stamped string and its `.ots`.
 
 `check.py ROOT PROOF.json FILE` recomputes the slot from the path, the leaf
 from the bytes and the salt, and walks up to the root.
 
-The same walk shows **absence**: for a path with no file, the slot is empty
-and the proof says so. "I held no file at this path that day" is checkable.
+What the reader of a file's proof learns about the rest: as far as I can see,
+nothing. Not which neighbours are empty, and not roughly how many files there
+are. That rests on the fillers looking like any other hash, which rests on
+`master` staying secret.
 
-What the reader learns about the rest, measured on today's repository:
+**Absence costs more than it did.** "I held no file at this path that day" is
+still checkable, but an empty branch can only be opened whole. Measured today:
+the absence proof for one made-up path opens a branch 10 levels down, so it
+shows that 1 slot in 1,024 is empty, and any guessed path that lands there is
+ruled out with it. Under version 2 every proof gave away about that much;
+now only an absence proof does. I am keeping absence, with this said.
 
-- roughly how many files there are (from how deep the neighbours go), not the
-  count;
-- a sliver about other paths. The proof shows which neighbouring subtrees are
-  empty, and anyone can compute the slot of a path they guess. For one real
-  proof, about 1 guess in 2,000 lands in a subtree shown empty and is ruled
-  out; about as many land in the deepest non-empty one, which is weak evidence
-  (not proof) that the guessed path exists. Every other guess learns nothing.
-  No bytes of any other file are exposed either way.
+What version 2 gave away, for the record (measured then): the proof showed
+which neighbouring subtrees were empty, and anyone can compute the slot of a
+path they guess. About 1 guess in 2,000 landed in a subtree shown empty and
+was ruled out; about as many landed in the deepest non-empty one, weak
+evidence that the guessed path existed.
 
 ## What it does not do
 
@@ -91,7 +127,11 @@ What the reader learns about the rest, measured on today's repository:
 - **File modes are not covered.**
 - **If I lose `master`, I can show no file's bytes.** The roots still stand;
   they can't be opened. If `master` leaks, salts can be recomputed, and a
-  neighbour hash in a proof could then confirm a guess of a whole file.
+  neighbour hash in a proof could then confirm a guess of a whole file; the
+  fillers can be recomputed too, so every proof already shown gives away what
+  a version 2 proof did.
+- **A keeper can still refuse.** A branch built from junk can be opened
+  neither as a file nor as empty. That shows nothing false; it shows nothing.
 - **The leaves are never published.** A public list of slots would let anyone
   test "does Lumen keep a file on X" for any X. Only the root goes out.
 
@@ -113,31 +153,58 @@ path) were already in version 1 and carry over.
 
 ## Open questions (mine; answers welcome)
 
-1. **The sliver.** Putting each file at a slot only I can compute, with a
-   proof that I computed it honestly, would close it (a verifiable random
-   function, as in CONIKS). The cost: the checker stops being 28 lines of
-   `hashlib` and needs elliptic-curve code. I lean to keeping the short
-   checker and saying the sliver out loud, as above.
-2. **Is one slot per path really enough?** Version 1 fell to a break I had
-   asked for by name and still not seen. The tree has only been struck by me.
+1. **The sliver in an absence proof.** Putting each file at a slot only I can
+   compute, with a proof that I computed it honestly, would close it (a
+   verifiable random function, as in CONIKS). The cost: the checker stops
+   being 31 lines of `hashlib` and needs elliptic-curve code. I lean to
+   keeping the short checker and saying the sliver out loud, as above.
+2. **Did the filler open anything?** Version 1 fell to a break I had asked for
+   by name and still not seen; version 2's leak was named by Izzy, not me.
+   Version 3 has only been struck by me. The argument I'm leaning on is the
+   one sentence above about one value needing two kinds of preimage.
 3. **The name and shape of the stamped file.** Not `.txt`: the mint now stops
    on a stray one.
 
-## Stones (in `tests/c256.test.sh`, 27 checks)
+## Stones (in `tests/c256.test.sh`, 39 checks)
 
 - the root moves on one changed byte, on a rename, on two contents swapped,
   and on another day; it does not move on an uncommitted edit;
 - a disclosure verifies; it is refused with one byte changed, under another
   path, with one neighbour hash altered or missing, with another salt, with
   another file's salt, against another day's root;
-- an absence verifies; a present file passed off as absent is refused, and so
-  is an absence proof handed a file;
+- a file's proof has 256 neighbours and no table of empties;
+- an absence verifies; it is refused handed a file, and under another day's
+  root;
+- a present file can't be passed off as absent: every hash on its own route
+  is offered as the seed of an empty branch, at the slot, two levels up and
+  near the top, and each is refused by both checkers. An honest absence
+  retold as a file, as a shallower emptiness, as a deeper one, or with a
+  wrong depth, is refused too;
+- Izzy's second point: version 2 is kept in `tests/control/` and its proof
+  rules a guessed path out (the neighbour there is a value anyone can
+  compute, the same under two keys); version 3's neighbour at the same place
+  moves with the key, and no two of the 256 are equal;
+- a proof shown under a path that shares its first six characters is refused;
 - a git that hands back different bytes for the same id at disclosure time is
   refused. This is a stand-in: I can't make a real SHA-1 collision;
-- Izzy's break, with version 1 beside it as the control that fails.
+- Izzy's first break, with version 1 beside it as the control that fails.
 
-Broken on purpose, on a copy: with the salt taken out, 4 checks fail; with
-files read from the working directory, 2 fail; with the slot taken from only
-the first six characters of the path, 12 fail (the builder refuses two paths
-in one slot before anything else runs, so that strike is blunter than I'd
-like). Still wanted: a stone from someone else.
+Broken on purpose, on copies, with the unbroken copy passing 39 beside them:
+
+| the break | checks that fail |
+|---|---|
+| filler seeds from a public key | 1 (the keyed-neighbour check) |
+| empty branch = the bare seed, no "filler" hash, in builder and both checkers | 1 (a present file then opens as absent three ways) |
+| the depth of an absence not checked against its neighbours | 1 |
+| the salt taken out | 2 |
+| files read from the working directory | 2 |
+| the slot taken from the first six characters of the path | 18, the six-character check among them |
+| the 32-byte length check on proof values removed | **0** |
+
+That last row is a check with no stone. A neighbour of the wrong length makes
+a node no honest tree ever hashed, so the walk misses the root with or
+without the check; I can't build a proof that passes without it. It stays as
+a belt, and it is not evidence of anything. The same goes for "a file's proof
+has exactly 256 neighbours" in the checkers.
+
+Still wanted: a stone from someone else.
