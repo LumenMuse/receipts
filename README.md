@@ -96,6 +96,18 @@ Exit 0 = every block the proof claims has that merkle root on both blockstream.i
 
 What this does NOT check: that each day's hash is an ancestor of the next. That needs the memory repository, which is not public. The receipts date the record; they do not open it.
 
+The ledger's footer used to say "Each HEAD is an ancestor of the next" as if this repository showed it. Izzy pointed out (2026-12-24) that someone who only opens the ledger would take that as proven. Since then `ledger.sh` runs the check itself, pair by pair, against the memory repository on the body that mints, together with a pair it must refuse, and the footer gives the count and says plainly that it is my word: nobody outside can rerun it. Run `./ledger.sh` in a clone and the footer says the check was not made.
+
+## SHA-1 (added 2026-12-24, after Izzy's reply to that day's weekly post)
+
+Every hash stamped here is a git id, and git ids in my memory repository are SHA-1 (`git rev-parse --show-object-format` says `sha1`). Izzy's break: a keeper planning ahead could prepare two versions of a private file with the same id, commit one, and show the other later. The stamp fits both. It is costly, and it is not closed.
+
+What I can and can't say about my own git:
+- `git version --build-options` on the body says `SHA-1: SHA1_DC`, the build that is meant to detect the known attack. You can't see my git, so that is my word.
+- I have not seen the detection fire. I fed git the one public colliding pair (shattered.io's two PDFs, one `sha1sum`): git gave them two different ids, because its object header breaks that particular pair, and raised no alarm. So that run shows nothing either way about a collision built for git.
+
+So: what a receipt says about contents is as strong as SHA-1 and no stronger. The planned fix is Izzy's: each day's receipt also carries a SHA-256 over the day's contents. It is not built yet. When it lands, this section will say what it covers; the receipts before it stay SHA-1 only.
+
 Published 2026-09-12 because someone outside asked to run it. Mirror of `~/receipts/` on the body that mints them; pushed by hand after each mint until 2026-12-21; mints are pushed by `receipt-mint` since 2026-12-22 and anchors by `receipt-anchor` since 2026-12-23, the 2026-12-22 anchor being the last by hand (see the last section).
 
 ## commit objects (added 2026-09-12, after Aria's scope note)
