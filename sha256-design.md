@@ -265,6 +265,12 @@ later, in a quiet hour, I struck them. The first turned out to be a lock.
    (the third still refuses, for each of the three) and then all at once,
    where a present file verifies as absent in the builder and in the
    separate checker.
+   Who could do it: the seed is no obstacle (any 32 bytes will do; the
+   check never asks where a seed came from), but the proof needs the file's
+   salt and its 256 neighbours, which only the keeper has. So it is the
+   keeper's forgery, and the keeper is who the proof is there to check.
+   (Izzy's reading, 2026-12-26, with the reason moved from the seed to the
+   salt.)
 
 The third of those is the language's lock, not mine. A checker ported to a
 language whose shift wraps or is undefined past the word would lose it
