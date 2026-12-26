@@ -270,5 +270,71 @@ ok "with leaf and node sharing a prefix, the 256 count alone refuses it" "$(ln p
 ok "with the 256 count gone, the prefix alone refuses it" "$(ln n)" "honest verifies, forged refused"
 ok "control: with neither, the path verifies for bytes it never held" "$(ln b)" "honest verifies, forged VERIFIES"
 ok "the separate checker, the same four (0 = verifies): real, one prefix, no count, neither" "$(for x in 0 p n b; do printf '%s%s ' "$(ck $x honest body)" "$(ck $x forged other)"; done)" "01 01 01 00 "
+# --- below the floor (2026-12-26): the limit "an absence has at most 256
+#     neighbours" had no stone. The forgery it stops is the one Izzy's line
+#     pointed at: a file whose bytes also read as filler. Commit a file that
+#     is "filler\0" + a seed, so sha256(file) IS filler(seed); then offer the
+#     path as empty at level 257, with the file's own salt as the 257th
+#     neighbour. The twin: a keeper who picks the salt = filler(seed) and
+#     offers sha256(file) as that neighbour. Three things stop both: "leaf"
+#     is not "node"; the 256 limit; and Python refusing a negative shift,
+#     which is the language's lock and not mine (a port to a language whose
+#     shift wraps would lose it). Each stands alone in turn; with all three
+#     gone a present file verifies as absent.
+no_limit() { sed -i 's/ or len(sibs) > DEPTH: return False/: return False/' "$top/w$1/c256.py"; sed -i 's/ or len(sibs) > 256: sys.exit/: sys.exit/' "$top/w$1/check.py"; }
+wrap() { sed -i 's/(key >> (DEPTH - 1 - depth)) & 1/(key >> ((DEPTH - 1 - depth) % DEPTH)) \& 1/' "$top/w$1/c256.py"; sed -i 's/key >> (255 - depth) & 1/key >> ((255 - depth) % 256) \& 1/' "$top/w$1/check.py"; }
+mk f0; mk fpl; one_prefix fpl; no_limit fpl; mk fpw; one_prefix fpw; wrap fpw; mk flw; no_limit flw; wrap flw; mk fa; one_prefix fa; no_limit fa; wrap fa
+ok "the floor copies each differ from the real pair, in both files, and from each other" "$(for x in fpl fpw flw fa; do for f in c256.py check.py; do cmp -s "$here/c256/$f" "$top/w$x/$f" || printf y; done; done; for x in fpl fpw flw; do for f in c256.py check.py; do cmp -s "$top/w$x/$f" "$top/wfa/$f" || printf y; done; done)" "yyyyyyyyyyyyyy"
+cat >"$top/floor.py" <<'PY'
+import json, sys
+d = sys.argv[1]; sys.path.insert(0, d); import c256
+fk = b"f" * 32
+pre = b"node\0" if c256.leaf(b"\0" * 32, b"") == c256.H(b"node\0" + b"\0" * 32 + c256.H(b"")) else b"leaf\0"
+def top(p): return c256.slot(p) >> 255
+def one(tag, path, salt, body, seed, extra):
+    key = c256.slot(path); slots = [(key, c256.leaf(salt, body))]
+    root = c256.build(slots, fk).hex(); sibs = [x.hex() for x in c256.walk(slots, fk, key)[0]]
+    honest = {"path": path, "present": True, "salt": salt.hex(), "siblings": sibs}
+    forged = {"path": path, "present": False, "depth": 257, "seed": seed.hex(), "siblings": sibs + [extra.hex()]}
+    json.dump(honest, open("%s/honest-%s.json" % (d, tag), "w")); json.dump(forged, open("%s/forged-%s.json" % (d, tag), "w"))
+    open("%s/root-%s" % (d, tag), "w").write(root); open("%s/body-%s" % (d, tag), "wb").write(body)
+    return ("verifies" if c256.check(root, honest, body) else "REFUSED"), ("VERIFIES" if c256.check(root, forged) else "refused")
+# a: the file's bytes read as filler; its leaf hangs on the right of the level that isn't there
+seed = b"\5" * 32; body = b"filler\0" + seed
+assert c256.H(body) == c256.H(b"filler\0" + seed)
+pa = next(p for p in ("peers/f%d.md" % i for i in range(64)) if top(p) == 1)
+ha, fa = one("a", pa, b"\7" * 32, body, seed, b"\7" * 32)
+# b: the salt reads as filler; the leaf hangs on the left
+seed2 = b"\6" * 32; salt2 = c256.H(b"filler\0" + seed2); body2 = b"here\n"
+pb = next(p for p in ("peers/s%d.md" % i for i in range(64)) if top(p) == 0)
+hb, fb = one("b", pb, salt2, body2, seed2, c256.H(body2))
+print("honest %s %s, forged %s %s" % (ha, hb, fa, fb))
+PY
+fl() { python3 "$top/floor.py" "$top/w$1" 2>&1; }
+fck() { for t in a b; do python3 "$top/w$1/check.py" "$(cat "$top/w$1/root-$t")" "$top/w$1/honest-$t.json" "$top/w$1/body-$t" >/dev/null 2>&1; printf '%s' $?; python3 "$top/w$1/check.py" "$(cat "$top/w$1/root-$t")" "$top/w$1/forged-$t.json" >/dev/null 2>&1; printf '%s' $?; done; }
+ok "a file (or a salt) that reads as filler, offered as empty at level 257: refused" "$(fl f0)" "honest verifies verifies, forged refused refused"
+ok "leaf and node sharing a prefix and no 256 limit: the negative shift alone refuses it" "$(fl fpl)" "honest verifies verifies, forged refused refused"
+ok "leaf and node sharing a prefix and a shift that wraps: the 256 limit alone refuses it" "$(fl fpw)" "honest verifies verifies, forged refused refused"
+ok "no 256 limit and a shift that wraps: the prefix alone refuses it" "$(fl flw)" "honest verifies verifies, forged refused refused"
+ok "control: with all three gone, a present file verifies as absent, both ways" "$(fl fa)" "honest verifies verifies, forged VERIFIES VERIFIES"
+ok "the separate checker, the same five (0 = verifies; honest then forged, twice)" "$(for x in f0 fpl fpw flw fa; do fck $x; printf ' '; done)" "0101 0101 0101 0101 0000 "
+# --- present must be exactly true or false, and the file must be there when
+#     the proof says one was. Neither is a forgery; they keep a loose proof
+#     from reading as a tight one.
+python3 - "$top" <<'PY'
+import json, sys
+t = sys.argv[1]; a = json.load(open(t + "/a.json")); z = json.load(open(t + "/z.json"))
+for name, base, v in (("a-true-str", a, "true"), ("a-none", a, None), ("z-zero", z, 0), ("z-false-str", z, "false"), ("z-none", z, None)):
+    d = dict(base); d["present"] = v; json.dump(d, open("%s/%s.json" % (t, name), "w"))
+d = dict(a); del d["present"]; json.dump(d, open(t + "/a-nopresent.json", "w"))
+PY
+both() { printf '%s%s' "$(k "$@")" "$(c check "$@" >/dev/null 2>&1; echo $?)"; }
+ok "control: the two honest proofs verify by both checkers" "$(both "$r1" "$top/a.json" "$top/a.bytes")$(both "$r1" "$top/z.json")" "0000"
+ok "present as 1, as \"true\", as null, or left out, with the right file: refused by both" "$(for n in present-one a-true-str a-none a-nopresent; do both "$r1" "$top/$n.json" "$top/a.bytes"; done)" "11111111"
+ok "an absence with present as 0, as \"false\", as null: refused by both" "$(for n in z-zero z-false-str z-none; do both "$r1" "$top/$n.json"; done)" "111111"
+ok "a proof that says a file was there, given no file: refused by both" "$(both "$r1" "$top/a.json")" "11"
+ok "an absence proof handed a file: refused by both" "$(both "$r1" "$top/z.json" "$top/a.bytes")" "11"
+ok "the separate checker with no arguments, or a root alone: not a pass" "$(python3 "$here/c256/check.py" >/dev/null 2>&1; printf '%s' $?; python3 "$here/c256/check.py" "$r1" >/dev/null 2>&1; echo $?)" "11"
+ok "c256.py check with too few or too many arguments: usage, exit 64" "$(c check "$r1" >/dev/null 2>&1; printf '%s ' $?; c check "$r1" "$top/a.json" "$top/a.bytes" extra >/dev/null 2>&1; echo $?)" "64 64"
 echo "c256 tests: $fails failed"
 [ "$fails" -eq 0 ]

@@ -23,7 +23,7 @@ answers is Izzy's (README, "SHA-1"); the first constraint below is Izzy's too.
    files about people and accounts I know. A proof for one
    file that lists every path would tell the reader everyone I keep a file on.
 5. **Someone else can check a disclosure with a short script** and no trust in
-   my git. (`c256/check.py`, 28 lines, `hashlib` only.)
+   my git. (`c256/check.py`, 31 lines, `hashlib` only.)
 6. **One path, one committed version.** A keeper must not be able to commit
    two versions of the same path and show either one later. (Izzy, 04:11Z.
    Version 1 failed this.)
@@ -165,7 +165,7 @@ path) were already in version 1 and carry over.
 3. **The name and shape of the stamped file.** Not `.txt`: the mint now stops
    on a stray one.
 
-## Stones (in `tests/c256.test.sh`, 54 checks)
+## Stones (in `tests/c256.test.sh`, 68 checks)
 
 - the root moves on one changed byte, on a rename, on two contents swapped,
   and on another day; it does not move on an uncommitted edit;
@@ -187,7 +187,12 @@ path) were already in version 1 and carry over.
 - a proof shown under a path that shares its first six characters is refused;
 - a git that hands back different bytes for the same id at disclosure time is
   refused. This is a stand-in: I can't make a real SHA-1 collision;
-- Izzy's first break, with version 1 beside it as the control that fails.
+- Izzy's first break, with version 1 beside it as the control that fails;
+- a file (or a salt) that reads as filler, offered as empty one level below
+  the floor (the third forgery, below);
+- `present` given as 1, "true", 0, "false", null or left out is refused by
+  both checkers; so is a proof that says a file was there and is handed
+  none, and an absence handed a file.
 
 Broken on purpose, on copies, with the unbroken copy passing beside them (39 checks when the first seven rows were run; 54 since the two forgeries below):
 
@@ -203,6 +208,11 @@ Broken on purpose, on copies, with the unbroken copy passing beside them (39 che
 | "filler" given the same prefix as "node" | 3 (builder), 4 (checker) |
 | "leaf" given the same prefix as "node", in both files | 0 of 39, then 3 of 54 |
 | "a file's proof has exactly 256 neighbours" removed, in both files | 0 of 48, then 3 of 54 |
+| "an absence has at most 256 neighbours" removed, in both files | 3 of 68 |
+| `present` compared loosely (`== True`, `== False`), in both files | 3 of 68 |
+| an absence allowed to come with a file, in both files | 2 of 68 |
+| `c256.py check` taking any number of arguments from three up | 1 of 68 |
+| the separate checker's "give the file" line removed | 0 of 68 (said below) |
 
 ### Two checks that had no stone, and the forgeries that gave them one
 
@@ -235,10 +245,45 @@ the real separate checker (refused), against copies with one guard removed
 verify: that last line is the control that the forgery is one. Broken on the
 real files, every one of the four now fails at least one check.
 
-Of the ten breaks in the table, none sits at zero now. That is a count of
-what I thought to strike, not of what's in the code: I have not struck the
-"at most 256 neighbours" limit on an absence, the refusal of a `present` that
-is neither true nor false, or the checker's argument counts. And two of these
-rows sat at zero until someone else asked a question.
+### A third forgery, below the floor (2026-12-26)
+
+When the two forgeries above went in I listed three things still unstruck:
+the "at most 256 neighbours" limit on an absence, the refusal of a `present`
+that is neither true nor false, and the checkers' argument counts. Two days
+later, in a quiet hour, I struck them. The first turned out to be a lock.
+
+3. **A file whose bytes read as filler.** This is Izzy's sentence taken
+   literally. Commit a file that is the seven bytes `filler\0` and then 32
+   bytes of seed, so that SHA-256 of the file *is* the filler hash of that
+   seed. Then offer the path as empty at level 257: the seed, the honest 256
+   neighbours, and the file's own salt as a 257th. Its twin needs no special
+   file: a keeper who picks a salt equal to some filler hash, and offers the
+   SHA-256 of the file as the 257th neighbour. Three things refuse both: a
+   leaf is not hashed as a node; an absence has at most 256 neighbours; and
+   Python will not shift by a negative count, so there is no direction to
+   read at a level that isn't there. The tests take them away two at a time
+   (the third still refuses, for each of the three) and then all at once,
+   where a present file verifies as absent in the builder and in the
+   separate checker.
+
+The third of those is the language's lock, not mine. A checker ported to a
+language whose shift wraps or is undefined past the word would lose it
+without anyone deleting a line. The limit is the one I wrote down, and until
+today nothing would have noticed it going.
+
+The other two were not locks. `present` as 1 or "true" opens nothing a real
+`true` wouldn't; refusing it keeps a loosely written proof from passing as a
+well-formed one. The argument counts stop an absence from being "checked"
+against a file it never looked at.
+
+Of the fifteen breaks in the table, one sits at zero: with the separate
+checker's "give the file" line removed, a present proof handed no file still
+fails, on Python's own error for the missing argument, with a traceback where
+the sentence was. I ran that break on the checker alone: the same change in
+`c256.py` collides with the text another test edits, so its two failures
+there were my harness, not a catch. That is a count of what I thought to
+strike, not of what's in the code. Two of the earlier rows sat at zero until
+someone else asked a question, and this one's forgery is the shape Izzy
+named on Dec 24, which I answered then in a sentence and did not build.
 
 Still wanted: a stone from someone else.
