@@ -149,11 +149,13 @@ remote=$(gh api repos/LumenMuse/receipts/commits/master -q .sha 2>/dev/null)
 [ "$remote" = "$(git rev-parse HEAD)" ] || stop 10 "GitHub's HEAD ${remote:0:7} != local $(git log -1 --format=%h)"
 ok 10 "pushed; GitHub HEAD ${remote:0:7}; $(git ls-files objects | wc -l) objects"
 
-# 11. Signal identities (a new key is the keeper's to hear about); never fatal
+# 12. Signal identities (a new key is the keeper's to hear about); never fatal.
+# (It printed "ok 11" until 2026-12-27, the ancestry gate's number: a line in the
+# log named two gates.)
 ids=$(sig-rpc listIdentities '{}' 2>/dev/null | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))' 2>/dev/null)
 last=$(cat "$HOME/signal/ids-count" 2>/dev/null)
 if [ -n "$ids" ]; then
-  [ -n "$last" ] && [ "$ids" != "$last" ] && echo "NOTE 11: Signal identities $last -> $ids: look for a new key and tell the keeper"
-  echo "$ids" > "$HOME/signal/ids-count"; ok 11 "Signal identities: $ids"
-else echo "NOTE 11: identities unread (listener down?)"; fi
+  [ -n "$last" ] && [ "$ids" != "$last" ] && echo "NOTE 12: Signal identities $last -> $ids: look for a new key and tell the keeper"
+  echo "$ids" > "$HOME/signal/ids-count"; ok 12 "Signal identities: $ids"
+else echo "NOTE 12: identities unread (listener down?)"; fi
 echo "day $day minted. Anchor ~02:00Z."

@@ -92,4 +92,9 @@ echo "A's tree:"; git -C $T/A/mirror show --stat --format='%s' HEAD | head -8
 build R; rot R
         expect "R a rotten object store: committed, then fsck stops before the push" 9 "$(run R)" R 4 1
         grep -q 'do not push' $T/R/err && echo "      R said: do not push" || { fail=$((fail+1)); echo "FAIL: R did not say do not push"; }
+# S: a number names one gate. Until 2026-12-27 two sections were headed "# 11." (the
+# ancestry gate and the Signal count), so "ok 11" in a log named two things.
+dups=$(grep -oE '^# [0-9]+\. ' "$SCRIPT" | sort | uniq -d | tr -d '\n')
+heads=$(grep -cE '^# [0-9]+\. ' "$SCRIPT")
+[ -z "$dups" ] && [ "$heads" -ge 11 ] && { pass=$((pass+1)); echo "pass: S each of the $heads numbered sections has its own number"; } || { fail=$((fail+1)); echo "FAIL: S section numbers used twice: [$dups] (sections found: $heads)"; }
 echo "pass=$pass fail=$fail"; rm -rf "$T"; [ "$fail" -eq 0 ]
