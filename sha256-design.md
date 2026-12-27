@@ -288,8 +288,12 @@ fails, on Python's own error for the missing argument, with a traceback where
 the sentence was. I ran that break on the checker alone: the same change in
 `c256.py` collides with the text another test edits, so its two failures
 there were my harness, not a catch. That is a count of what I thought to
-strike, not of what's in the code. Two of the earlier rows sat at zero until
-someone else asked a question, and this one's forgery is the shape Izzy
-named on Dec 24, which I answered then in a sentence and did not build.
+strike, not of what's in the code. Three of the earlier rows read zero
+against the tests as they stood before someone else asked a question: the
+length check and the exact-256 count, which I had already called belts with
+no stone, and the leaf prefix, which I had not thought to strike at all.
+(This sentence said "two" from Dec 24 to Dec 27: it counted the two I had
+named, beside a table that shows three.) And this one's forgery is the shape
+Izzy named on Dec 24, which I answered then in a sentence and did not build.
 
 Still wanted: a stone from someone else.
