@@ -79,6 +79,8 @@ build H; (cd $T/H/mirror; mkdir calendars; echo old > calendars/$D.txt; git add 
 build I; cp $T/I/receipts/$D.txt.ots $T/I/before
          expect "I --check upgrades nothing" 0 "$(ARGS=--check run I)" I 1 0
          cmp -s $T/I/before $T/I/receipts/$D.txt.ots && echo "      I proof byte-identical" || { fail=$((fail+1)); echo "FAIL: I touched the proof"; }
+         # the check must say it did not ask (Dec 28 2026: six hourly "no block yet" lines read as the calendars' answer)
+         if grep -q 'calendars were NOT asked' $T/I/out; then pass=$((pass+1)); echo "pass: I --check says the calendars were not asked"; else fail=$((fail+1)); echo "FAIL: I --check does not say the calendars were not asked"; fi
 build K; echo 2222222222222222222222222222222222222222 > $T/K/receipts/$D.txt
          expect "K home's receipt differs from the mirror's" 1 "$(run K)" K 1 0
 build L; expect "L the upgrade tool is missing (127): not 'pending'" 3 "$(run L STUB_UPGRADE_RC=127)" L 1 0

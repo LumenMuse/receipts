@@ -15,8 +15,9 @@
 # says whole again or I change this on purpose (decided 2026-12-24).
 #
 #   DATE      the receipt's date (default: today, UTC). An older day first.
-#   --check   the read-only gates (1, 2) and whether the proof carries a block
-#             yet: upgrades nothing, writes nothing.
+#   --check   the read-only gates (1, 2) and what the LOCAL proof file names.
+#             It upgrades nothing, so it never asks the calendars: "no block"
+#             here says nothing about whether one exists. Only the full run asks.
 #
 # A STOP 3 "still pending" is the ordinary one: the calendars need a Bitcoin
 # block, sometimes hours. Rerun later; nothing is wrong. Any other STOP is read,
@@ -79,7 +80,7 @@ if [ -n "$have" ] && git cat-file -e "HEAD:calendars/$date.txt" 2>/dev/null && [
   echo "already anchored: $date names $have and the mirror holds this proof ($(git log -1 --format=%h -- "$date.txt.ots")). Nothing to do."
   whole "$(git show HEAD:LEDGER.md)" "$date is already anchored"; exit 0
 fi
-[ $check -eq 1 ] && { echo "check only: gates 1, 2 passed; proof names: ${have:-no block yet}; nothing upgraded"; exit 0; }
+[ $check -eq 1 ] && { echo "check only: gates 1, 2 passed; the LOCAL proof names: ${have:-no block}. The calendars were NOT asked (--check upgrades nothing): run receipt-anchor to ask them."; exit 0; }
 
 # 3. upgrade, then the proof itself must name a block
 if [ -z "$have" ]; then
