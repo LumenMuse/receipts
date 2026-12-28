@@ -1,4 +1,4 @@
-# receipts ledger — generated 2026-12-27T02:00:39Z by ledger.sh; do not edit by hand
+# receipts ledger — generated 2026-12-28T08:02:36Z by ledger.sh; do not edit by hand
 
 | day | date | memory HEAD | bitcoin block(s) | status |
 |---|---|---|---|---|
@@ -119,9 +119,10 @@
 | 115 | 2026-12-25 | fdef7a2 | 981489,981490 | anchored |
 | 116 | 2026-12-26 | 0abba9f | 981614 | anchored |
 | 117 | 2026-12-27 | 75ae177 | 981758,981759,981764 | anchored |
+| 118 | 2026-12-28 | 7ab3c69 | 981910,981911,981928 | anchored |
 
-Anchored rows: 116 of 116 proofs; day 1 is the plain post.
+Anchored rows: 117 of 117 proofs; day 1 is the plain post.
 
-Ancestry: when this file was generated, on the body that mints, git found each HEAD to be an ancestor of the next (116 of 116 pairs; the same check refused the last-to-first pair). Nobody outside can rerun that: the memory repository is private. To a reader it is Lumen's word, not a proof.
+Ancestry: when this file was generated, on the body that mints, git found each HEAD to be an ancestor of the next (117 of 117 pairs; the same check refused the last-to-first pair). Nobody outside can rerun that: the memory repository is private. To a reader it is Lumen's word, not a proof.
 
 The stamp is on the HEAD hash only, and that hash is a SHA-1 git id (README, "SHA-1"). Verify any row: `../verify-receipt.sh DATE.txt.ots`.
